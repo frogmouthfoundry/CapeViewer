@@ -13,7 +13,6 @@ export class GalleryCarousel {
     this.isOpen = false;
 
     this.titleEl = modalEl.querySelector('#gallery-title');
-    this.counterEl = modalEl.querySelector('#gallery-counter');
     this.trackEl = modalEl.querySelector('#coverflow-track');
     this.dotsEl = modalEl.querySelector('#gallery-dots');
     this.btnPrev = modalEl.querySelector('#gallery-prev');
@@ -215,7 +214,6 @@ export class GalleryCarousel {
     if (!photo) return;
 
     this.titleEl.textContent = photo.title;
-    this.counterEl.textContent = `${this.index + 1} / ${this.photos.length}`;
     this.btnTeleport.textContent = 'Teleport';
     this.btnTeleport.title = `Teleport to ${photo.roomLabel}`;
 
