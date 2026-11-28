@@ -300,6 +300,25 @@ def process_all():
     img = make_seamless_crossfade(img, blend_x=0.20, blend_y=0.20)
     save_jpg(img, os.path.join(OUT_DIR, "bedroom_ledge_bw.jpg"))
 
+    # 9. wavy.HEIC -> wavy.jpg (Master Bath East accent wall textured horizontal wavy stone tiles)
+    # Detect exact horizontal dark groove seams so vertical tiling wraps cleanly on a real groove!
+    print("Processing wavy...")
+    img = load_heic(os.path.join(SRC_DIR, "wavy.HEIC"), ["-resize", "1600x"])
+    gray = np.mean(img, axis=2)
+    row_means = np.mean(gray, axis=1)
+    h_img = img.shape[0]
+    grooves = []
+    for lo, hi in [(0.14, 0.26), (0.46, 0.58), (0.76, 0.88)]:
+        a, b = int(h_img * lo), int(h_img * hi)
+        grooves.append(a + int(np.argmin(row_means[a:b])))
+    print("  wavy horizontal grooves (y):", grooves)
+    # Crop from groove[0] to groove[-1] (exact 2 full horizontal wave bands vertically -> ~25-30cm tall!)
+    img = img[grooves[0] : grooves[-1], int(img.shape[1] * 0.02) : int(img.shape[1] * 0.98), :]
+    img = flatten_illumination(img, sigma=120.0, strength=0.80)
+    img = resize_np(img, SIZE)
+    img = make_seamless_crossfade(img, blend_x=0.16, blend_y=0.02)
+    save_jpg(img, os.path.join(OUT_DIR, "wavy.jpg"))
+
     print("All textures processed to:", OUT_DIR)
 
 

@@ -40,12 +40,30 @@ export class FloorPlanManager {
       }
     });
 
+    const isCutawayNode = (obj) => {
+      let cur = obj;
+      while (cur && cur !== this.modelRoot) {
+        const n = cur.name || '';
+        if (
+          n.startsWith('Ceiling') ||
+          n.startsWith('Bulkhead_') ||
+          /lamp|pendant|cord|wire/i.test(n)
+        ) {
+          return true;
+        }
+        cur = cur.parent;
+      }
+      return false;
+    };
+
     const box = new THREE.Box3();
     this.modelRoot.traverse((obj) => {
       if (!obj.isMesh) return;
       const name = obj.name || '';
 
-      if (name.startsWith('Ceiling')) {
+      // Hide ceilings, ceiling lamps + suspension wires, and drop bulkheads
+      // (including Kitchen/Living drop bulkhead and bay-window divider bulkheads) in Floor Plan mode
+      if (isCutawayNode(obj)) {
         this.ceilingMeshes.push(obj);
         return;
       }
@@ -158,6 +176,13 @@ export class FloorPlanManager {
     for (const mesh of this.ceilingMeshes) {
       mesh.visible = show;
     }
+  }
+
+  getRoomCenter(roomLabel) {
+    const entry = this.roomEntries.find(
+      (e) => e.label.toLowerCase() === roomLabel.toLowerCase()
+    );
+    return entry ? { x: entry.position.x, z: entry.position.z } : null;
   }
 
   setLabelsVisible(show) {

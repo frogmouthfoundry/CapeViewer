@@ -79,6 +79,7 @@ export class CollisionSystem {
         name.startsWith('Bulkhead_') ||
         name.startsWith('Door_') ||
         name.startsWith('SlidingDoor_') ||
+        name.startsWith('SlidingMasterBath_') ||
         name.startsWith('Tile_')
       ) {
         return;

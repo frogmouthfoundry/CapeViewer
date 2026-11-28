@@ -6,6 +6,7 @@ import { DoorManager } from './doors.js';
 import { CollisionSystem } from './collision.js';
 import { FloorPlanManager } from './floorplan.js';
 import { WalkController } from './controls.js';
+import { GalleryCarousel } from './gallery.js';
 
 // ---------- DOM References ----------
 const viewport = document.getElementById('viewport');
@@ -16,12 +17,14 @@ const loadingStatus = document.getElementById('loading-status');
 const btnLifeSize = document.getElementById('btn-mode-lifesize');
 const btnBirdsEye = document.getElementById('btn-mode-birdseye');
 const btnTopDown = document.getElementById('btn-topdown');
+const btnGallery = document.getElementById('btn-gallery');
 const btnFps = document.getElementById('btn-fps');
 const btnDoors = document.getElementById('btn-doors');
 const btnDoorsLabel = document.getElementById('btn-doors-label');
 const btnHelp = document.getElementById('btn-help');
 const helpModal = document.getElementById('help-modal');
 const btnHelpClose = document.getElementById('btn-help-close');
+const galleryModal = document.getElementById('gallery-modal');
 const crosshairEl = document.getElementById('crosshair');
 const interactionTipEl = document.getElementById('interaction-tip');
 const roomNameEl = document.getElementById('room-name');
@@ -109,9 +112,27 @@ let doorManager = null;
 let collision = null;
 let floorPlan = null;
 let walkController = null;
+let galleryCarousel = null;
 let modelRoot = null;
 let skyboxTexture = null;
-const floorPlanBgColor = new THREE.Color(0xdce3ec);
+
+// Subtle warm tan architectural gradient background for Floor Plan mode
+function createFloorPlanTanTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createRadialGradient(256, 220, 40, 256, 256, 380);
+  grad.addColorStop(0, '#eee5d8');
+  grad.addColorStop(0.6, '#e5d9c7');
+  grad.addColorStop(1, '#dbccb6');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+const floorPlanBgTexture = createFloorPlanTanTexture();
 
 // Smooth camera transition state
 let transition = null;
@@ -250,21 +271,22 @@ function switchToBirdsEye(topDown = false) {
   doorManager.setHoveredDoor(null);
   hideTip();
 
-  // Cut away ceilings and use clean architectural slate backdrop for floor plan clarity
+  // Cut away ceilings, ceiling lamps/wires, and bulkheads; apply subtle tan gradient backdrop
   floorPlan.setCeilingsVisible(false);
   floorPlan.setLabelsVisible(true);
-  scene.background = floorPlanBgColor;
+  scene.background = floorPlanBgTexture;
 
   btnLifeSize.classList.remove('active');
   btnLifeSize.setAttribute('aria-selected', 'false');
   btnBirdsEye.classList.add('active');
   btnBirdsEye.setAttribute('aria-selected', 'true');
   btnTopDown.classList.remove('hidden');
+  btnGallery.classList.remove('hidden');
   btnFps.classList.add('hidden');
   crosshairEl.classList.add('hidden');
   roomNameEl.textContent = 'Floor Plan';
   modeHintEl.innerHTML =
-    '<strong>Double-click</strong> any floor spot to teleport &middot; Drag to orbit &middot; Scroll to zoom';
+    '<strong>Double-click</strong> any floor spot to teleport &middot; Drag to orbit &middot; Click <strong>Photos</strong> for gallery';
 
   const pose = floorPlan.getDefaultBirdsEyePose(topDown);
   const dummyCam = camera.clone();
@@ -288,6 +310,7 @@ function switchToLifeSize(targetX = null, targetZ = null, customYaw = null) {
   if (!floorPlan || !walkController) return;
   mode = 'lifesize';
   orbitControls.enabled = false;
+  galleryCarousel?.close();
   floorPlan.setLabelsVisible(false);
   floorPlan.setCeilingsVisible(true);
   if (skyboxTexture) {
@@ -300,6 +323,7 @@ function switchToLifeSize(targetX = null, targetZ = null, customYaw = null) {
   btnLifeSize.classList.add('active');
   btnLifeSize.setAttribute('aria-selected', 'true');
   btnTopDown.classList.add('hidden');
+  btnGallery.classList.add('hidden');
   btnFps.classList.remove('hidden');
   modeHintEl.innerHTML =
     '<kbd>WASD</kbd> / <kbd>Arrows</kbd> Move &middot; Drag to look &middot; Click doors to open';
@@ -378,7 +402,7 @@ function raycastWalkableFloor(clientX, clientY) {
 }
 
 function updateHoverFeedback(now) {
-  if (transition || !doorManager || !floorPlan) return;
+  if (transition || galleryCarousel?.isOpen || !doorManager || !floorPlan) return;
   if (now - lastHoverCheck < 0.04) return;
   lastHoverCheck = now;
 
@@ -512,6 +536,10 @@ btnTopDown.addEventListener('click', () => {
   if (mode === 'birdseye') switchToBirdsEye(true);
 });
 
+btnGallery.addEventListener('click', () => {
+  if (mode === 'birdseye') galleryCarousel?.toggle();
+});
+
 btnFps.addEventListener('click', () => {
   if (mode === 'lifesize' && walkController) {
     walkController.togglePointerLock();
@@ -538,10 +566,14 @@ helpModal.addEventListener('click', (e) => {
 
 // Keyboard shortcuts
 window.addEventListener('keydown', (e) => {
+  if (galleryCarousel?.isOpen) return;
   if (e.code === 'Tab' || e.code === 'KeyM') {
     e.preventDefault();
     if (mode === 'lifesize') switchToBirdsEye(false);
     else switchToLifeSize();
+  } else if (e.code === 'KeyG' && mode === 'birdseye') {
+    e.preventDefault();
+    galleryCarousel?.toggle();
   } else if (e.code === 'KeyF' && mode === 'lifesize') {
     e.preventDefault();
     walkController?.togglePointerLock();
@@ -617,6 +649,17 @@ async function init() {
     collision = new CollisionSystem(modelRoot, doorManager);
     floorPlan = new FloorPlanManager(scene, modelRoot, roomLabelsEl, (x, z) => {
       switchToLifeSize(x, z);
+    });
+
+    galleryCarousel = new GalleryCarousel({
+      modalEl: galleryModal,
+      photos: CONFIG.galleryPhotos,
+      onTeleportRoom: (roomLabel) => {
+        const pt = floorPlan.getRoomCenter(roomLabel);
+        if (pt) {
+          switchToLifeSize(pt.x, pt.z);
+        }
+      },
     });
 
     walkController = new WalkController({

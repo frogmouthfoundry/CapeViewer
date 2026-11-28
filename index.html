@@ -70,6 +70,15 @@
         <span class="btn-label">Top-Down</span>
       </button>
 
+      <button id="btn-gallery" class="icon-pill hidden" title="View apartment photo gallery (G)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <circle cx="8.5" cy="9.5" r="1.5" />
+          <path d="M21 15l-5-5L5 20" />
+        </svg>
+        <span class="btn-label">Photos</span>
+      </button>
+
       <button id="btn-fps" class="icon-pill" title="Toggle Pointer Lock FPS look (F)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="3" />
@@ -129,6 +138,38 @@
     <div id="touch-knob" class="touch-knob"></div>
   </div>
 
+  <!-- Floor Plan Photo Gallery Carousel -->
+  <div id="gallery-modal" class="gallery-modal hidden" role="dialog" aria-modal="true" aria-labelledby="gallery-title">
+    <div class="gallery-card">
+      <div class="gallery-header">
+        <div class="gallery-title-wrap">
+          <h2 id="gallery-title">Living Room</h2>
+          <span id="gallery-counter" class="gallery-counter">1 / 8</span>
+        </div>
+        <div class="gallery-header-actions">
+          <button id="gallery-teleport" type="button" class="gallery-teleport-btn">Teleport to Living</button>
+          <button id="gallery-close" type="button" class="help-close" aria-label="Close gallery">&times;</button>
+        </div>
+      </div>
+
+      <div class="gallery-stage">
+        <button id="gallery-prev" type="button" class="gallery-nav gallery-nav-prev" aria-label="Previous photo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6" />
+          </svg>
+        </button>
+        <img id="gallery-img" class="gallery-img" src="" alt="" />
+        <button id="gallery-next" type="button" class="gallery-nav gallery-nav-next" aria-label="Next photo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="9 18 15 12 9 6" />
+          </svg>
+        </button>
+      </div>
+
+      <div id="gallery-thumbs" class="gallery-thumbs" role="list" aria-label="Gallery thumbnails"></div>
+    </div>
+  </div>
+
   <!-- Help Modal -->
   <div id="help-modal" class="help-modal hidden" role="dialog" aria-modal="true" aria-labelledby="help-title">
     <div class="help-card">
@@ -150,6 +191,7 @@
           <h3>Bird's-Eye Floor Plan</h3>
           <ul>
             <li><strong>Switch view:</strong> Click <strong>Floor Plan</strong> or press <kbd>Tab</kbd></li>
+            <li><strong>Photo Gallery:</strong> Click <strong>Photos</strong> (or press <kbd>G</kbd>) to browse real apartment photos</li>
             <li><strong>Teleport:</strong> <strong>Double-click</strong> any floor spot (or room label) to teleport there in life-size</li>
             <li><strong>Orbit &amp; zoom:</strong> Drag to rotate, scroll/pinch to zoom, right-drag to pan</li>
             <li><strong>Reset view:</strong> Press <kbd>R</kbd> anytime</li>

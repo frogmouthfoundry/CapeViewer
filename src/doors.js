@@ -14,6 +14,7 @@ export class DoorManager {
 
     this._discoverHingedDoors();
     this._discoverSlidingDoors();
+    this._discoverSingleSlidingDoor('SlidingMasterBath', 'Master Bath Sliding Door', 0.82);
   }
 
   _discoverHingedDoors() {
@@ -172,6 +173,68 @@ export class DoorManager {
     this._registerDoor(door);
   }
 
+  _discoverSingleSlidingDoor(prefix, defaultLabel, slideDistanceX = 0.82) {
+    const panelMeshes = [];
+    let trackNode = null;
+
+    this.modelRoot.traverse((obj) => {
+      if (!obj.isMesh) return;
+      if (obj.name === `${prefix}_Track_T`) {
+        trackNode = obj;
+      } else if (obj.name.startsWith(`${prefix}_Panel_`)) {
+        panelMeshes.push(obj);
+      }
+    });
+
+    if (panelMeshes.length === 0) return;
+
+    const panelBox = new THREE.Box3();
+    for (const m of panelMeshes) {
+      m.updateWorldMatrix(true, false);
+      panelBox.expandByObject(m);
+    }
+    const trackBox = trackNode
+      ? new THREE.Box3().setFromObject(trackNode)
+      : panelBox.clone();
+
+    // Closed position aligns panel flush with the West (min.x) end of the overhead track;
+    // Open position slides East (+X) along the track behind the right frosted glass panel.
+    const origX = panelMeshes.map((m) => m.position.x);
+    const closedOffset = trackBox.min.x - panelBox.min.x;
+    const openOffset = closedOffset + slideDistanceX;
+
+    const zCenter = (panelBox.min.z + panelBox.max.z) * 0.5;
+    const panelW = panelBox.max.x - panelBox.min.x;
+    const closedRect = {
+      minX: trackBox.min.x,
+      maxX: trackBox.min.x + panelW,
+      minZ: zCenter - 0.08,
+      maxZ: zCenter + 0.08,
+    };
+
+    // Start closed
+    panelMeshes.forEach((m, i) => {
+      m.position.x = origX[i] + closedOffset;
+    });
+
+    const door = {
+      id: prefix,
+      type: 'single_sliding',
+      label: CONFIG.doorLabels[prefix] || defaultLabel,
+      meshes: panelMeshes,
+      origX,
+      closedOffset,
+      openOffset,
+      progress: 0,
+      targetProgress: 0,
+      isOpen: false,
+      closedRect,
+      openRect: null,
+    };
+
+    this._registerDoor(door);
+  }
+
   _registerDoor(door) {
     this.doors.push(door);
     for (const mesh of door.meshes) {
@@ -254,8 +317,12 @@ export class DoorManager {
         if (Math.abs(door.currentAngle) < THREE.MathUtils.degToRad(42)) {
           rects.push(door.closedRect);
         }
+      } else if (door.type === 'single_sliding') {
+        if (door.progress < 0.55) {
+          rects.push(door.closedRect);
+        }
       } else {
-        // Sliding door: blocks full span until >55% open, then only blocks stacked left panel
+        // 3-panel balcony sliding door: blocks full span until >55% open, then only blocks stacked left panel
         rects.push(door.progress < 0.55 ? door.closedRect : door.openRect);
       }
     }
@@ -273,6 +340,18 @@ export class DoorManager {
             door.currentAngle = door.targetAngle;
           }
           door.node.rotation.y = door.currentAngle;
+        }
+      } else if (door.type === 'single_sliding') {
+        const diff = door.targetProgress - door.progress;
+        if (Math.abs(diff) > 0.0005) {
+          door.progress += diff * alpha;
+          if (Math.abs(door.targetProgress - door.progress) < 0.001) {
+            door.progress = door.targetProgress;
+          }
+          const off = THREE.MathUtils.lerp(door.closedOffset, door.openOffset, door.progress);
+          door.meshes.forEach((m, i) => {
+            m.position.x = door.origX[i] + off;
+          });
         }
       } else {
         const diff = door.targetProgress - door.progress;

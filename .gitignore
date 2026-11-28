@@ -2,11 +2,13 @@
 *.blend1
 *.blend2
 
-# Raw large HEIC reference photos (processed textures live in assets/textures/ and assets/panorama/)
+# Raw large reference assets (web-optimized versions live in assets/)
 _refs/*.HEIC
 _refs/*.heic
 _refs/textures/*.HEIC
 _refs/textures/*.heic
+_refs/pics/
+_refs/3Dmodels/
 
 # Python / OS / Editor artifacts
 __pycache__/

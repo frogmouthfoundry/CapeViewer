@@ -35,7 +35,7 @@ export const CONFIG = {
     Door_Bedroom2: -1,
     Door_MasterSuite: 1,
     Door_Bath2: 1,
-    Door_MasterBath: 1,
+    Door_Bath2_Shower: 1,
   },
 
   // Friendly labels for door tooltips
@@ -45,8 +45,9 @@ export const CONFIG = {
     Door_Study: 'Study Door',
     Door_Bedroom2: 'Bedroom 2 Door',
     Door_MasterSuite: 'Master Suite Door',
-    Door_Bath2: 'Bath 2 Glass Door',
-    Door_MasterBath: 'Master Bath Glass Door',
+    Door_Bath2: 'Bath 2 Door',
+    Door_Bath2_Shower: 'Bath 2 Shower Glass Door',
+    SlidingMasterBath: 'Master Bath Sliding Door',
     SlidingDoor: 'Balcony Sliding Door',
   },
 
@@ -57,6 +58,7 @@ export const CONFIG = {
     Floor_Dining_Kitchen: { label: 'Dining & Kitchen', walkable: true, splitDiningKitchen: true },
     Floor_Kitchen_HS_Entry: { label: 'Kitchen', walkable: true, hideLabel: true },
     Floor_Hallway: { label: 'Hallway', walkable: true, hideLabel: true },
+    Floor_MasterVestibule: { label: 'Master Bedroom', walkable: true, hideLabel: true },
     Floor_HS: { label: 'HS', walkable: true },
     Floor_HS_Threshold: { label: 'HS', walkable: true, hideLabel: true },
     Floor_Bath2: { label: 'Bath 2', walkable: true },
@@ -70,4 +72,64 @@ export const CONFIG = {
     Floor_Balcony: { label: 'Balcony', walkable: true },
     Floor_AC_Ledge: { label: 'AC Ledge', walkable: false },
   },
+
+  // Real apartment photo gallery (displayed as a carousel in Floor Plan mode)
+  galleryPhotos: [
+    {
+      id: 'living_room',
+      title: 'Living Room',
+      roomLabel: 'Living',
+      src: './assets/gallery/living_room.jpg',
+      thumb: './assets/gallery/living_room_thumb.jpg',
+    },
+    {
+      id: 'balcony',
+      title: 'Balcony',
+      roomLabel: 'Balcony',
+      src: './assets/gallery/balcony.jpg',
+      thumb: './assets/gallery/balcony_thumb.jpg',
+    },
+    {
+      id: 'kitchen',
+      title: 'Kitchen & Dining',
+      roomLabel: 'Kitchen',
+      src: './assets/gallery/kitchen.jpg',
+      thumb: './assets/gallery/kitchen_thumb.jpg',
+    },
+    {
+      id: 'study',
+      title: 'Study',
+      roomLabel: 'Study',
+      src: './assets/gallery/study.jpg',
+      thumb: './assets/gallery/study_thumb.jpg',
+    },
+    {
+      id: 'bedroom2-ground',
+      title: 'Bedroom 2',
+      roomLabel: 'Bedroom 2',
+      src: './assets/gallery/bedroom2-ground.jpg',
+      thumb: './assets/gallery/bedroom2-ground_thumb.jpg',
+    },
+    {
+      id: 'bedroom2-loft',
+      title: 'Bedroom 2 — Loft',
+      roomLabel: 'Bedroom 2',
+      src: './assets/gallery/bedroom2-loft.jpg',
+      thumb: './assets/gallery/bedroom2-loft_thumb.jpg',
+    },
+    {
+      id: 'master_room',
+      title: 'Master Bedroom',
+      roomLabel: 'Master Bedroom',
+      src: './assets/gallery/master_room.jpg',
+      thumb: './assets/gallery/master_room_thumb.jpg',
+    },
+    {
+      id: 'master_room_bath',
+      title: 'Master Bath',
+      roomLabel: 'Master Bath',
+      src: './assets/gallery/master_room_bath.jpg',
+      thumb: './assets/gallery/master_room_bath_thumb.jpg',
+    },
+  ],
 };
