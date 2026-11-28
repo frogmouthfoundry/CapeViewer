@@ -22,8 +22,7 @@ const floorplanCtaRow = document.getElementById('floorplan-cta-row');
 const galleryLauncher = document.getElementById('gallery-launcher');
 const unitDetailsPanel = document.getElementById('unit-details-panel');
 const detailsScrim = document.getElementById('details-scrim');
-const btnDetailsToggle = document.getElementById('btn-details-toggle');
-const btnDetailsClose = document.getElementById('btn-details-close');
+const btnDetailsHandle = document.getElementById('btn-details-handle');
 const btnFps = document.getElementById('btn-fps');
 const btnDoors = document.getElementById('btn-doors');
 const btnDoorsLabel = document.getElementById('btn-doors-label');
@@ -256,18 +255,23 @@ function createEntranceBackdrop(root) {
   return group;
 }
 
-// Unit Details panel state: open by default on wide desktop (>= 1100px), collapsed on narrow/mobile
+// Unit Details drawer state: open by default on wide desktop (>= 1100px), collapsed on narrow/mobile
 let detailsOpen = window.innerWidth >= 1100;
+let lastWasMobileSheet = window.innerWidth <= 920;
 
 function syncDetailsPanel() {
   const showInMode = mode === 'birdseye';
-  const isOpen = showInMode && detailsOpen;
   const isMobileSheet = window.innerWidth <= 920;
+  // Auto-collapse smoothly if viewport crosses from desktop into mobile sheet layout
+  if (isMobileSheet && !lastWasMobileSheet) {
+    detailsOpen = false;
+  }
+  lastWasMobileSheet = isMobileSheet;
 
-  unitDetailsPanel.classList.toggle('hidden', !isOpen);
-  detailsScrim.classList.toggle('hidden', !(isOpen && isMobileSheet));
-  btnDetailsToggle.classList.toggle('active', isOpen);
-  btnDetailsToggle.setAttribute('aria-expanded', String(isOpen));
+  unitDetailsPanel.classList.toggle('hidden', !showInMode);
+  unitDetailsPanel.classList.toggle('is-open', showInMode && detailsOpen);
+  detailsScrim.classList.toggle('hidden', !(showInMode && detailsOpen && isMobileSheet));
+  btnDetailsHandle.setAttribute('aria-expanded', String(showInMode && detailsOpen));
 }
 
 function setDetailsOpen(open) {
@@ -705,12 +709,8 @@ galleryLauncher.addEventListener('click', () => {
   }
 });
 
-btnDetailsToggle.addEventListener('click', () => {
+btnDetailsHandle.addEventListener('click', () => {
   if (mode === 'birdseye') setDetailsOpen(!detailsOpen);
-});
-
-btnDetailsClose.addEventListener('click', () => {
-  setDetailsOpen(false);
 });
 
 detailsScrim.addEventListener('click', () => {
