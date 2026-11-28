@@ -1464,62 +1464,49 @@ def build_bathrooms():
         n_obj.data.materials.append(MATERIALS["Mat_ShowerNozzle"])
         link_obj(n_obj, "03_Ceilings")
 
-    def create_shower_knob(name, wall_x, cy, cz, face_dir):
+    def create_shower_knob(name, cx, cy, cz, normal_axis, face_dir):
         """
         Model the antoniolupi polished chrome concealed shower mixer from _refs/shower-knob.HEIC:
-          - 12cm W x 18cm H x 0.8cm beveled rectangular wall plate centered at (wall_x, cy, cz)
+          - 12cm W x 18cm H x 0.8cm rectangular chrome wall plate flush on wall
           - Upper horizontal cylindrical mixer barrel + flat downward-pointing lever handle
           - Lower smaller cylindrical diverter pin below the mixer
-        `face_dir`: +1.0 (facing East from West wall) or -1.0 (facing West from East wall).
+        `normal_axis`: 'x' (West/East wall) or 'y' (North/South wall).
+        `face_dir`: +1.0 or -1.0 along `normal_axis`.
         """
         bm = bmesh.new()
         plate_w = 0.12
         plate_h = 0.18
         plate_t = 0.008
 
+        def place_box(dist, along_w, h_dim, depth_dim, z_center):
+            if normal_axis == "x":
+                mat = Matrix.Translation((cx + face_dir * dist, cy, z_center)) @ Matrix.Diagonal((depth_dim, along_w, h_dim, 1.0))
+            else:
+                mat = Matrix.Translation((cx, cy + face_dir * dist, z_center)) @ Matrix.Diagonal((along_w, depth_dim, h_dim, 1.0))
+            bmesh.ops.create_cube(bm, size=1.0, matrix=mat)
+
+        def place_cyl(dist, r1, r2, length, z_center, segs=24):
+            if normal_axis == "x":
+                mat = Matrix.Translation((cx + face_dir * dist, cy, z_center)) @ Matrix.Rotation(math.pi * 0.5, 4, "Y")
+            else:
+                mat = Matrix.Translation((cx, cy + face_dir * dist, z_center)) @ Matrix.Rotation(math.pi * 0.5, 4, "X")
+            bmesh.ops.create_cone(bm, cap_ends=True, segments=segs, radius1=r1, radius2=r2, depth=length, matrix=mat)
+
         # 1. Vertical rectangular chrome backplate flush against tiled shower wall
-        bmesh.ops.create_cube(
-            bm, size=1.0,
-            matrix=Matrix.Translation((wall_x + face_dir * plate_t * 0.5, cy, cz))
-            @ Matrix.Diagonal((plate_t, plate_w, plate_h, 1.0)),
-        )
-        # 2. Upper cylindrical mixer barrel (r=2.5cm, protruding 5.6cm from plate)
+        place_box(plate_t * 0.5, plate_w, plate_h, plate_t, cz)
+        # 2. Upper cylindrical mixer barrel + stepped cap collar
         mix_z = cz + 0.032
         mix_len = 0.056
-        bmesh.ops.create_cone(
-            bm, cap_ends=True, segments=24, radius1=0.025, radius2=0.024, depth=mix_len,
-            matrix=Matrix.Translation((wall_x + face_dir * (plate_t + mix_len * 0.5), cy, mix_z))
-            @ Matrix.Rotation(math.pi * 0.5, 4, "Y"),
-        )
-        # Front cap collar slightly stepped
-        cap_x = wall_x + face_dir * (plate_t + mix_len + 0.006)
-        bmesh.ops.create_cone(
-            bm, cap_ends=True, segments=24, radius1=0.025, radius2=0.023, depth=0.012,
-            matrix=Matrix.Translation((cap_x, cy, mix_z))
-            @ Matrix.Rotation(math.pi * 0.5, 4, "Y"),
-        )
-        # 3. Sleek flat downward-pointing chrome mixer lever (1.8cm wide x 1.0cm thick x 9.5cm long)
-        lev_x = wall_x + face_dir * (plate_t + mix_len + 0.006)
+        place_cyl(plate_t + mix_len * 0.5, 0.025, 0.024, mix_len, mix_z, segs=24)
+        place_cyl(plate_t + mix_len + 0.006, 0.025, 0.023, 0.012, mix_z, segs=24)
+        # 3. Sleek flat downward-pointing chrome mixer lever
         lev_len = 0.095
-        bmesh.ops.create_cube(
-            bm, size=1.0,
-            matrix=Matrix.Translation((lev_x, cy, mix_z - lev_len * 0.5 + 0.012))
-            @ Matrix.Diagonal((0.012, 0.018, lev_len, 1.0)),
-        )
-        # 4. Lower cylindrical diverter pull pin (r=0.95cm, protruding 4.4cm from plate)
+        place_box(plate_t + mix_len + 0.006, 0.018, lev_len, 0.012, mix_z - lev_len * 0.5 + 0.012)
+        # 4. Lower cylindrical diverter pull pin + tip knob
         div_z = cz - 0.036
         div_len = 0.044
-        bmesh.ops.create_cone(
-            bm, cap_ends=True, segments=18, radius1=0.0095, radius2=0.0085, depth=div_len,
-            matrix=Matrix.Translation((wall_x + face_dir * (plate_t + div_len * 0.5), cy, div_z))
-            @ Matrix.Rotation(math.pi * 0.5, 4, "Y"),
-        )
-        # Diverter tip knob
-        bmesh.ops.create_cone(
-            bm, cap_ends=True, segments=18, radius1=0.011, radius2=0.011, depth=0.010,
-            matrix=Matrix.Translation((wall_x + face_dir * (plate_t + div_len + 0.005), cy, div_z))
-            @ Matrix.Rotation(math.pi * 0.5, 4, "Y"),
-        )
+        place_cyl(plate_t + div_len * 0.5, 0.0095, 0.0085, div_len, div_z, segs=18)
+        place_cyl(plate_t + div_len + 0.005, 0.011, 0.011, 0.010, div_z, segs=18)
 
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         mesh = bpy.data.meshes.new(name)
@@ -1529,18 +1516,19 @@ def build_bathrooms():
         obj.data.materials.append(MATERIALS["Mat_Chrome"])
         link_obj(obj, col)
 
-    # Bathroom 2: 1 knob centered on West dark-marble wall at 95cm + 1 ceiling rain head centered in shower
+    # Bathroom 2: 1 knob centered on NORTH marble shower wall at 95cm (facing South -Y) + 1 ceiling rain head
+    b2_sh_xc = (X_B2_W + 5.62) * 0.5                # 5.19m
     b2_sh_yc = (Y_BATH_S + Y_BATH_N) * 0.5          # 5.63m
-    create_shower_knob("Bath2_ShowerKnob", X_B2_W + 0.009, b2_sh_yc, 0.95, face_dir=1.0)
-    create_rain_showerhead("CeilingShower_Bath2", (X_B2_W + 5.62) * 0.5, b2_sh_yc, CEIL_1)
+    create_shower_knob("Bath2_ShowerKnob", b2_sh_xc, Y_BATH_N - 0.009, 0.95, normal_axis="y", face_dir=-1.0)
+    create_rain_showerhead("CeilingShower_Bath2", b2_sh_xc, b2_sh_yc, CEIL_1)
 
     # Bathroom 1 (Master Bath): 2 knobs at 95cm on East wavy wall & 2 ceiling rain heads equidistant (1/3 and 2/3 along Y!)
     mb_sh_len = Y_BATH_N - Y_BATH_S                 # 1.74m
     mb_sh_y1 = Y_BATH_S + mb_sh_len / 3.0           # 5.34m
     mb_sh_y2 = Y_BATH_S + 2.0 * mb_sh_len / 3.0     # 5.92m
     mb_sh_xc = (10.52 + X_MBATH_E) * 0.5            # 10.985m
-    create_shower_knob("MasterBath_ShowerKnob_1", X_MBATH_E - 0.009, mb_sh_y1, 0.95, face_dir=-1.0)
-    create_shower_knob("MasterBath_ShowerKnob_2", X_MBATH_E - 0.009, mb_sh_y2, 0.95, face_dir=-1.0)
+    create_shower_knob("MasterBath_ShowerKnob_1", X_MBATH_E - 0.009, mb_sh_y1, 0.95, normal_axis="x", face_dir=-1.0)
+    create_shower_knob("MasterBath_ShowerKnob_2", X_MBATH_E - 0.009, mb_sh_y2, 0.95, normal_axis="x", face_dir=-1.0)
     create_rain_showerhead("CeilingShower_MasterBath_1", mb_sh_xc, mb_sh_y1, CEIL_1)
     create_rain_showerhead("CeilingShower_MasterBath_2", mb_sh_xc, mb_sh_y2, CEIL_1)
 
@@ -1834,7 +1822,7 @@ def build_lighting_and_cameras():
     add_camera("Cam_Master_Bath", (11.1, 1.1, 1.55), (9.3, 4.9, 1.50), lens=18.0)
     # Interior close-ups of Bath 2 & Master Bath (accent walls, sinks, toilets, frosted shower door, wavy wall)
     add_camera("Cam_Bath2_Interior", (6.55, 5.15, 1.42), (5.35, 5.75, 1.10), lens=16.0)
-    add_camera("Cam_Bath2_Shower", (5.52, 4.92, 1.45), (4.95, 5.75, 1.70), lens=15.0)
+    add_camera("Cam_Bath2_Shower", (5.18, 5.05, 1.48), (5.18, 6.45, 1.35), lens=16.0)
     add_camera("Cam_Bath2_Vanity", (5.80, 5.15, 1.42), (7.00, 5.75, 0.95), lens=17.0)
     add_camera("Cam_MasterBath_Interior", (9.55, 4.88, 1.45), (11.15, 5.75, 1.55), lens=16.0)
     add_camera("Cam_MasterBath_Vanity", (10.35, 5.10, 1.42), (8.95, 5.70, 0.95), lens=17.0)

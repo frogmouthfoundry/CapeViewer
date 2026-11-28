@@ -18,7 +18,12 @@ const loadingStatus = document.getElementById('loading-status');
 const btnLifeSize = document.getElementById('btn-mode-lifesize');
 const btnBirdsEye = document.getElementById('btn-mode-birdseye');
 const btnTopDown = document.getElementById('btn-topdown');
+const floorplanCtaRow = document.getElementById('floorplan-cta-row');
 const galleryLauncher = document.getElementById('gallery-launcher');
+const unitDetailsPanel = document.getElementById('unit-details-panel');
+const detailsScrim = document.getElementById('details-scrim');
+const btnDetailsToggle = document.getElementById('btn-details-toggle');
+const btnDetailsClose = document.getElementById('btn-details-close');
 const btnFps = document.getElementById('btn-fps');
 const btnDoors = document.getElementById('btn-doors');
 const btnDoorsLabel = document.getElementById('btn-doors-label');
@@ -119,16 +124,16 @@ let entranceBackdrop = null;
 let modelRoot = null;
 let skyboxTexture = null;
 
-// Rich warm sandstone tan radial gradient background for Floor Plan mode
+// Rich darker sandstone-caramel tan radial gradient (~25% darker for stronger contrast)
 function createFloorPlanTanTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
-  const grad = ctx.createRadialGradient(256, 224, 32, 256, 256, 370);
-  grad.addColorStop(0, '#d9c3a3');
-  grad.addColorStop(0.55, '#c9ae89');
-  grad.addColorStop(1, '#b59770');
+  const grad = ctx.createRadialGradient(256, 224, 30, 256, 256, 375);
+  grad.addColorStop(0, '#a89070');
+  grad.addColorStop(0.55, '#927a5b');
+  grad.addColorStop(1, '#786144');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 512);
   const tex = new THREE.CanvasTexture(canvas);
@@ -137,8 +142,8 @@ function createFloorPlanTanTexture() {
 }
 const floorPlanBgTexture = createFloorPlanTanTexture();
 
-// Build a recessed dark-to-black gradient alcove behind Door_Entrance so opening
-// the main apartment door shows a sleek corridor shadow instead of the outdoor skybox.
+// Build a recessed dark-to-black gradient alcove behind Door_Entrance + flush threshold floor
+// so there is zero gap beneath the entrance door and opening it shows a clean dark corridor fade.
 function createEntranceBackdrop(root) {
   let trimL = null;
   let trimR = null;
@@ -162,8 +167,13 @@ function createEntranceBackdrop(root) {
   const maxX = box.max.x + padX;
   const width = maxX - minX;
   const height = box.max.y + 0.08;
-  const depth = 1.25;
-  const frontZ = box.min.z + 0.01; // Outer face of North entrance wall
+  const depth = 1.3;
+  // Start alcove slightly inside outer wall thickness (behind door leaf) so no seam appears
+  const frontZ = box.min.z + 0.04;
+  // Extend threshold floor forward to overlap cleanly with interior Floor_Dining_Kitchen
+  const thresholdMaxZ = box.max.z + 0.05;
+  const floorDepth = thresholdMaxZ - (frontZ - depth);
+  const floorCenterZ = (thresholdMaxZ + (frontZ - depth)) * 0.5;
   const cx = (minX + maxX) * 0.5;
   const cy = height * 0.5;
 
@@ -223,11 +233,11 @@ function createEntranceBackdrop(root) {
   rightPlane.material.side = THREE.DoubleSide;
   group.add(rightPlane);
 
-  // Floor plane (y = -0.01, faces +Y)
-  const floorPlane = new THREE.Mesh(new THREE.PlaneGeometry(depth, width), sideMat);
+  // Seamless flush threshold + alcove floor plane (y = -0.001) eliminates any gap beneath the door
+  const floorPlane = new THREE.Mesh(new THREE.PlaneGeometry(floorDepth, width), sideMat);
   floorPlane.rotation.x = -Math.PI / 2;
   floorPlane.rotation.z = -Math.PI / 2;
-  floorPlane.position.set(cx, -0.01, frontZ - depth * 0.5);
+  floorPlane.position.set(cx, -0.001, floorCenterZ);
   floorPlane.material = sideMat.clone();
   floorPlane.material.side = THREE.DoubleSide;
   group.add(floorPlane);
@@ -246,6 +256,24 @@ function createEntranceBackdrop(root) {
   return group;
 }
 
+// Unit Details panel state: open by default on wide desktop (>= 1100px), collapsed on narrow/mobile
+let detailsOpen = window.innerWidth >= 1100;
+
+function syncDetailsPanel() {
+  const showInMode = mode === 'birdseye';
+  const isOpen = showInMode && detailsOpen;
+  const isMobileSheet = window.innerWidth <= 920;
+
+  unitDetailsPanel.classList.toggle('hidden', !isOpen);
+  detailsScrim.classList.toggle('hidden', !(isOpen && isMobileSheet));
+  btnDetailsToggle.classList.toggle('active', isOpen);
+  btnDetailsToggle.setAttribute('aria-expanded', String(isOpen));
+}
+
+function setDetailsOpen(open) {
+  detailsOpen = open;
+  syncDetailsPanel();
+}
 // Smooth camera transition state
 let transition = null;
 let lastWalkPose = {
@@ -400,12 +428,13 @@ function switchToBirdsEye(topDown = false, immediate = false) {
   btnBirdsEye.classList.add('active');
   btnBirdsEye.setAttribute('aria-selected', 'true');
   btnTopDown.classList.remove('hidden');
-  galleryLauncher.classList.remove('hidden');
+  floorplanCtaRow.classList.remove('hidden');
   btnFps.classList.add('hidden');
   crosshairEl.classList.add('hidden');
   modeHintEl.classList.add('hidden');
   document.body.classList.add('mode-floorplan');
   roomNameEl.textContent = 'Floor Plan';
+  syncDetailsPanel();
 
   const pose = floorPlan.getDefaultBirdsEyePose(topDown, camera.aspect);
   if (immediate) {
@@ -453,10 +482,11 @@ function switchToLifeSize(targetX = null, targetZ = null, customYaw = null) {
   btnLifeSize.classList.add('active');
   btnLifeSize.setAttribute('aria-selected', 'true');
   btnTopDown.classList.add('hidden');
-  galleryLauncher.classList.add('hidden');
+  floorplanCtaRow.classList.add('hidden');
   btnFps.classList.remove('hidden');
   modeHintEl.classList.remove('hidden');
   document.body.classList.remove('mode-floorplan');
+  syncDetailsPanel();
   modeHintEl.innerHTML =
     '<kbd>WASD</kbd> / <kbd>Arrows</kbd> Move &middot; Drag to look &middot; Click doors to open';
 
@@ -669,7 +699,22 @@ btnTopDown.addEventListener('click', () => {
 });
 
 galleryLauncher.addEventListener('click', () => {
-  if (mode === 'birdseye') galleryCarousel?.toggle();
+  if (mode === 'birdseye') {
+    if (window.innerWidth <= 920) setDetailsOpen(false);
+    galleryCarousel?.toggle();
+  }
+});
+
+btnDetailsToggle.addEventListener('click', () => {
+  if (mode === 'birdseye') setDetailsOpen(!detailsOpen);
+});
+
+btnDetailsClose.addEventListener('click', () => {
+  setDetailsOpen(false);
+});
+
+detailsScrim.addEventListener('click', () => {
+  setDetailsOpen(false);
 });
 
 btnFps.addEventListener('click', () => {
@@ -706,6 +751,9 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'KeyG' && mode === 'birdseye') {
     e.preventDefault();
     galleryCarousel?.toggle();
+  } else if (e.code === 'KeyI' && mode === 'birdseye') {
+    e.preventDefault();
+    setDetailsOpen(!detailsOpen);
   } else if (e.code === 'KeyF' && mode === 'lifesize') {
     e.preventDefault();
     walkController?.togglePointerLock();
@@ -731,6 +779,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  syncDetailsPanel();
 });
 
 // ---------- Render Loop ----------
