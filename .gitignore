@@ -1,0 +1,15 @@
+# Blender backup files
+*.blend1
+*.blend2
+
+# Raw large HEIC reference photos (processed textures live in assets/textures/ and assets/panorama/)
+_refs/*.HEIC
+_refs/*.heic
+_refs/textures/*.HEIC
+_refs/textures/*.heic
+
+# Python / OS / Editor artifacts
+__pycache__/
+*.pyc
+.DS_Store
+node_modules/

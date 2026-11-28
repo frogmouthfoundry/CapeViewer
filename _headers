@@ -1,0 +1,8 @@
+# Cloudflare Pages MIME & cache headers for 3D models
+/exports/*.glb
+  Content-Type: model/gltf-binary
+  Cache-Control: public, max-age=3600
+
+/exports/*.usdz
+  Content-Type: model/vnd.usdz+zip
+  Cache-Control: public, max-age=3600

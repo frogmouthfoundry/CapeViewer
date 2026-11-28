@@ -1,0 +1,673 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CONFIG } from './config.js';
+import { DoorManager } from './doors.js';
+import { CollisionSystem } from './collision.js';
+import { FloorPlanManager } from './floorplan.js';
+import { WalkController } from './controls.js';
+
+// ---------- DOM References ----------
+const viewport = document.getElementById('viewport');
+const roomLabelsEl = document.getElementById('room-labels');
+const loadingScreen = document.getElementById('loading-screen');
+const loadingBarFill = document.getElementById('loading-bar-fill');
+const loadingStatus = document.getElementById('loading-status');
+const btnLifeSize = document.getElementById('btn-mode-lifesize');
+const btnBirdsEye = document.getElementById('btn-mode-birdseye');
+const btnTopDown = document.getElementById('btn-topdown');
+const btnFps = document.getElementById('btn-fps');
+const btnDoors = document.getElementById('btn-doors');
+const btnDoorsLabel = document.getElementById('btn-doors-label');
+const btnHelp = document.getElementById('btn-help');
+const helpModal = document.getElementById('help-modal');
+const btnHelpClose = document.getElementById('btn-help-close');
+const crosshairEl = document.getElementById('crosshair');
+const interactionTipEl = document.getElementById('interaction-tip');
+const roomNameEl = document.getElementById('room-name');
+const modeHintEl = document.getElementById('mode-hint');
+const joystickEl = document.getElementById('touch-joystick');
+const knobEl = document.getElementById('touch-knob');
+
+// ---------- Core Three.js Setup ----------
+const renderer = new THREE.WebGLRenderer({
+  antialias: true,
+  powerPreference: 'high-performance',
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+viewport.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xc8dff5);
+
+const camera = new THREE.PerspectiveCamera(
+  64,
+  window.innerWidth / window.innerHeight,
+  0.08,
+  240
+);
+
+// OrbitControls for Bird's-Eye / Floor Plan mode
+const orbitControls = new OrbitControls(camera, renderer.domElement);
+orbitControls.enableDamping = true;
+orbitControls.dampingFactor = 0.08;
+orbitControls.maxPolarAngle = Math.PI * 0.46;
+orbitControls.minPolarAngle = 0.02;
+orbitControls.minDistance = 4.0;
+orbitControls.maxDistance = 26.0;
+orbitControls.enabled = false;
+
+// ---------- Lighting (Bright Tropical Coastal Daylight + Soft Interior Fill) ----------
+const hemiLight = new THREE.HemisphereLight(0xf3f8ff, 0xd8d0c4, 1.05);
+hemiLight.position.set(6, 12, -4);
+scene.add(hemiLight);
+
+// Main sunlight from South-Southeast (streaming into Balcony, Living, Study, Bed 2, Master)
+const sunLight = new THREE.DirectionalLight(0xfff8eb, 1.45);
+sunLight.position.set(14, 18, 12);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.camera.near = 2;
+sunLight.shadow.camera.far = 45;
+sunLight.shadow.camera.left = -12;
+sunLight.shadow.camera.right = 14;
+sunLight.shadow.camera.top = 12;
+sunLight.shadow.camera.bottom = -12;
+sunLight.shadow.bias = -0.0005;
+sunLight.shadow.normalBias = 0.025;
+scene.add(sunLight);
+sunLight.target.position.set(6, 0, -4);
+scene.add(sunLight.target);
+
+// Gentle cool sky bounce from opposite side to keep North rooms & hallway luminous
+const fillLight = new THREE.DirectionalLight(0xdcebff, 0.55);
+fillLight.position.set(-8, 10, -14);
+scene.add(fillLight);
+
+// Soft interior fill lights so bathrooms, walk-in closet, kitchen & HS stay crisp with ceilings on
+const interiorLightPositions = [
+  [2.2, 2.55, -5.8, 0.42, 7.5], // Dining & Kitchen
+  [6.0, 2.55, -5.6, 0.36, 6.0], // Bath 2 & Hallway
+  [10.1, 2.55, -5.6, 0.36, 6.0], // Master Bath & WIC
+  [5.8, 2.55, -7.5, 0.28, 4.5], // Household Shelter
+];
+for (const [lx, ly, lz, intensity, distance] of interiorLightPositions) {
+  const pt = new THREE.PointLight(0xfffaf0, intensity, distance, 1.6);
+  pt.position.set(lx, ly, lz);
+  scene.add(pt);
+}
+
+// ---------- App State ----------
+let mode = 'lifesize'; // 'lifesize' | 'birdseye'
+let doorManager = null;
+let collision = null;
+let floorPlan = null;
+let walkController = null;
+let modelRoot = null;
+let skyboxTexture = null;
+const floorPlanBgColor = new THREE.Color(0xdce3ec);
+
+// Smooth camera transition state
+let transition = null;
+let lastWalkPose = {
+  x: CONFIG.initialPose.position.x,
+  z: CONFIG.initialPose.position.z,
+  yaw: CONFIG.initialPose.yaw,
+  pitch: CONFIG.initialPose.pitch,
+};
+
+// Raycaster & pointer state
+const raycaster = new THREE.Raycaster();
+const pointerNDC = new THREE.Vector2();
+let lastPointerClient = { clientX: window.innerWidth * 0.5, clientY: window.innerHeight * 0.5 };
+let hasPointerMoved = false;
+let lastHoverCheck = 0;
+
+// Mobile double-tap tracker for Bird's-Eye teleport
+let lastTapTime = 0;
+let lastTapPos = { x: 0, y: 0 };
+
+// ---------- Load 360° Panoramic Backdrop ----------
+function loadSkybox() {
+  return new Promise((resolve) => {
+    const texLoader = new THREE.TextureLoader();
+    texLoader.load(
+      CONFIG.skyboxUrl,
+      (tex) => {
+        tex.mapping = THREE.EquirectangularReflectionMapping;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        skyboxTexture = tex;
+        scene.background = tex;
+        scene.backgroundRotation.y = CONFIG.skyboxRotationY;
+
+        // Generate soft environment reflections from the coastal panorama
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        pmrem.compileEquirectangularShader();
+        const envRT = pmrem.fromEquirectangular(tex);
+        scene.environment = envRT.texture;
+        scene.environmentIntensity = 0.55;
+        pmrem.dispose();
+        resolve();
+      },
+      undefined,
+      () => {
+        resolve();
+      }
+    );
+  });
+}
+
+// ---------- Load Apartment GLB ----------
+function loadApartment() {
+  return new Promise((resolve, reject) => {
+    const loader = new GLTFLoader();
+    loader.load(
+      CONFIG.modelUrl,
+      (gltf) => {
+        modelRoot = gltf.scene;
+        modelRoot.traverse((obj) => {
+          if (!obj.isMesh) return;
+          const name = obj.name || '';
+          const isGlass =
+            name.includes('Glass') ||
+            (obj.material && obj.material.transparent && obj.material.opacity < 0.9);
+
+          obj.castShadow = !isGlass && !name.startsWith('Floor_') && !name.startsWith('Slab_');
+          obj.receiveShadow = true;
+
+          // Refine materials for crisp WebGL rendering
+          if (obj.material) {
+            if (obj.material.name === 'Mat_ClearGlass') {
+              obj.material.transparent = true;
+              obj.material.opacity = 0.22;
+              obj.material.roughness = 0.06;
+              obj.material.depthWrite = false;
+            } else if (obj.material.name === 'Mat_FrostedGlass') {
+              obj.material.transparent = true;
+              obj.material.opacity = 0.72;
+              obj.material.roughness = 0.38;
+            } else if (obj.material.name === 'Mat_Mirror') {
+              obj.material.metalness = 0.92;
+              obj.material.roughness = 0.06;
+            }
+          }
+        });
+
+        scene.add(modelRoot);
+        resolve(modelRoot);
+      },
+      (progress) => {
+        if (progress.total > 0) {
+          const pct = Math.min(95, Math.round((progress.loaded / progress.total) * 90) + 8);
+          loadingBarFill.style.width = `${pct}%`;
+          loadingStatus.textContent = `Loading 3D residence (${pct}%)…`;
+        }
+      },
+      (err) => reject(err)
+    );
+  });
+}
+
+// ---------- Mode Switching & Smooth Transitions ----------
+function startCameraTransition({
+  toPos,
+  toQuat,
+  toTarget = null,
+  duration = 0.65,
+  onComplete = null,
+}) {
+  transition = {
+    startTime: performance.now() / 1000,
+    duration,
+    fromPos: camera.position.clone(),
+    toPos: toPos.clone(),
+    fromQuat: camera.quaternion.clone(),
+    toQuat: toQuat.clone(),
+    toTarget: toTarget ? toTarget.clone() : null,
+    onComplete,
+  };
+}
+
+function switchToBirdsEye(topDown = false) {
+  if (!floorPlan || !walkController) return;
+  if (mode === 'lifesize') {
+    lastWalkPose = {
+      x: camera.position.x,
+      z: camera.position.z,
+      yaw: walkController.yaw,
+      pitch: walkController.pitch,
+    };
+  }
+  mode = 'birdseye';
+  walkController.setEnabled(false);
+  orbitControls.enabled = false; // Enabled once glide finishes
+  doorManager.setHoveredDoor(null);
+  hideTip();
+
+  // Cut away ceilings and use clean architectural slate backdrop for floor plan clarity
+  floorPlan.setCeilingsVisible(false);
+  floorPlan.setLabelsVisible(true);
+  scene.background = floorPlanBgColor;
+
+  btnLifeSize.classList.remove('active');
+  btnLifeSize.setAttribute('aria-selected', 'false');
+  btnBirdsEye.classList.add('active');
+  btnBirdsEye.setAttribute('aria-selected', 'true');
+  btnTopDown.classList.remove('hidden');
+  btnFps.classList.add('hidden');
+  crosshairEl.classList.add('hidden');
+  roomNameEl.textContent = 'Floor Plan';
+  modeHintEl.innerHTML =
+    '<strong>Double-click</strong> any floor spot to teleport &middot; Drag to orbit &middot; Scroll to zoom';
+
+  const pose = floorPlan.getDefaultBirdsEyePose(topDown);
+  const dummyCam = camera.clone();
+  dummyCam.position.copy(pose.position);
+  dummyCam.lookAt(pose.target);
+
+  startCameraTransition({
+    toPos: pose.position,
+    toQuat: dummyCam.quaternion,
+    toTarget: pose.target,
+    duration: 0.65,
+    onComplete: () => {
+      orbitControls.target.copy(pose.target);
+      orbitControls.update();
+      orbitControls.enabled = true;
+    },
+  });
+}
+
+function switchToLifeSize(targetX = null, targetZ = null, customYaw = null) {
+  if (!floorPlan || !walkController) return;
+  mode = 'lifesize';
+  orbitControls.enabled = false;
+  floorPlan.setLabelsVisible(false);
+  floorPlan.setCeilingsVisible(true);
+  if (skyboxTexture) {
+    scene.background = skyboxTexture;
+  }
+  hideTip();
+
+  btnBirdsEye.classList.remove('active');
+  btnBirdsEye.setAttribute('aria-selected', 'false');
+  btnLifeSize.classList.add('active');
+  btnLifeSize.setAttribute('aria-selected', 'true');
+  btnTopDown.classList.add('hidden');
+  btnFps.classList.remove('hidden');
+  modeHintEl.innerHTML =
+    '<kbd>WASD</kbd> / <kbd>Arrows</kbd> Move &middot; Drag to look &middot; Click doors to open';
+
+  const destX = targetX !== null ? targetX : lastWalkPose.x;
+  const destZ = targetZ !== null ? targetZ : lastWalkPose.z;
+  const resolved = collision.resolvePosition(destX, destZ, CONFIG.playerRadius);
+
+  // Pick a pleasant initial facing direction when teleporting (toward South/Balcony or apartment center)
+  let destYaw = customYaw !== null ? customYaw : lastWalkPose.yaw;
+  let destPitch = targetX !== null ? 0 : lastWalkPose.pitch;
+  if (targetX !== null && customYaw === null) {
+    destYaw = Math.PI; // Look South toward natural daylight & coastal panorama
+  }
+
+  const dummyCam = camera.clone();
+  dummyCam.rotation.order = 'YXZ';
+  dummyCam.position.set(resolved.x, CONFIG.eyeHeight, resolved.z);
+  dummyCam.rotation.set(destPitch, destYaw, 0, 'YXZ');
+
+  startCameraTransition({
+    toPos: dummyCam.position,
+    toQuat: dummyCam.quaternion,
+    duration: 0.65,
+    onComplete: () => {
+      walkController.setPose(resolved.x, resolved.z, destYaw, destPitch);
+      walkController.setEnabled(true);
+      roomNameEl.textContent = collision.getRoomNameAt(resolved.x, resolved.z);
+    },
+  });
+}
+
+// ---------- Hover & Click Interaction ----------
+function showTip(text) {
+  interactionTipEl.textContent = text;
+  interactionTipEl.classList.remove('hidden');
+}
+
+function hideTip() {
+  interactionTipEl.classList.add('hidden');
+}
+
+function raycastDoors(clientPos = null) {
+  if (!doorManager || !modelRoot) return null;
+  if (clientPos === null) {
+    pointerNDC.set(0, 0);
+  } else {
+    pointerNDC.x = (clientPos.clientX / window.innerWidth) * 2 - 1;
+    pointerNDC.y = -(clientPos.clientY / window.innerHeight) * 2 + 1;
+  }
+  raycaster.setFromCamera(pointerNDC, camera);
+  // Raycast full visible model first so solid walls properly occlude doors behind them
+  const hits = raycaster.intersectObject(modelRoot, true);
+  for (const hit of hits) {
+    if (!hit.object.visible) continue;
+    // Limit click distance in life-size mode to a comfortable room reach (5.5m)
+    if (mode === 'lifesize' && hit.distance > 5.5) return null;
+    const door = doorManager.getDoorFromMesh(hit.object);
+    if (door) return door;
+    // Stop at first opaque non-door surface (walls, cabinets, etc.)
+    const mat = hit.object.material;
+    const isTransparentGlass = mat && mat.transparent && mat.opacity < 0.35;
+    if (!isTransparentGlass) return null;
+  }
+  return null;
+}
+
+function raycastWalkableFloor(clientX, clientY) {
+  if (!floorPlan) return null;
+  pointerNDC.x = (clientX / window.innerWidth) * 2 - 1;
+  pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointerNDC, camera);
+  const hits = raycaster.intersectObjects(floorPlan.walkableFloorMeshes, false);
+  if (hits.length === 0) return null;
+  return hits[0].point;
+}
+
+function updateHoverFeedback(now) {
+  if (transition || !doorManager || !floorPlan) return;
+  if (now - lastHoverCheck < 0.04) return;
+  lastHoverCheck = now;
+
+  if (mode === 'lifesize') {
+    if (!walkController.isPointerLocked && !hasPointerMoved) {
+      doorManager.setHoveredDoor(null);
+      hideTip();
+      return;
+    }
+    const queryPos = walkController.isPointerLocked ? null : lastPointerClient;
+    const door = raycastDoors(queryPos);
+    doorManager.setHoveredDoor(door);
+    viewport.classList.toggle('is-hover-interactive', Boolean(door));
+    crosshairEl.classList.toggle('active-target', Boolean(door));
+    if (door) {
+      const action = door.isOpen ? 'Close' : 'Open';
+      showTip(`Click to ${action} ${door.label}`);
+    } else {
+      hideTip();
+    }
+  } else {
+    if (!hasPointerMoved) {
+      doorManager.setHoveredDoor(null);
+      floorPlan.hideReticle();
+      hideTip();
+      return;
+    }
+    // Bird's-eye mode: check door click OR walkable floor teleport reticle
+    const door = raycastDoors(lastPointerClient);
+    doorManager.setHoveredDoor(door);
+    if (door) {
+      floorPlan.hideReticle();
+      viewport.classList.add('is-hover-interactive');
+      const action = door.isOpen ? 'Close' : 'Open';
+      showTip(`Click to ${action} ${door.label}`);
+      return;
+    }
+
+    const pt = raycastWalkableFloor(lastPointerClient.clientX, lastPointerClient.clientY);
+    if (pt) {
+      floorPlan.showReticleAt(pt);
+      viewport.classList.add('is-hover-interactive');
+      const rName = collision.getRoomNameAt(pt.x, pt.z);
+      showTip(`Double-click to teleport to ${rName}`);
+    } else {
+      floorPlan.hideReticle();
+      viewport.classList.remove('is-hover-interactive');
+      hideTip();
+    }
+  }
+}
+
+function updateDoorsButtonLabel() {
+  if (!doorManager) return;
+  const anyClosed = doorManager.areAnyClosed();
+  btnDoorsLabel.textContent = anyClosed ? 'Open Doors' : 'Close Doors';
+  btnDoors.classList.toggle('active', !anyClosed);
+}
+
+// ---------- Event Listeners ----------
+renderer.domElement.addEventListener('pointermove', (e) => {
+  hasPointerMoved = true;
+  lastPointerClient.clientX = e.clientX;
+  lastPointerClient.clientY = e.clientY;
+});
+
+renderer.domElement.addEventListener('pointerleave', () => {
+  hasPointerMoved = false;
+  doorManager?.setHoveredDoor(null);
+  floorPlan?.hideReticle();
+  hideTip();
+});
+
+// Bird's-eye double-click teleport (desktop)
+renderer.domElement.addEventListener('dblclick', (e) => {
+  if (mode !== 'birdseye' || transition) return;
+  const pt = raycastWalkableFloor(e.clientX, e.clientY);
+  if (pt) {
+    switchToLifeSize(pt.x, pt.z);
+  }
+});
+
+// Bird's-eye single click door toggle + mobile double-tap teleport
+let birdDownPos = { x: 0, y: 0 };
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (mode !== 'birdseye') return;
+  birdDownPos.x = e.clientX;
+  birdDownPos.y = e.clientY;
+});
+
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (mode !== 'birdseye' || transition) return;
+  const moved = Math.hypot(e.clientX - birdDownPos.x, e.clientY - birdDownPos.y);
+  if (moved > 6) return;
+
+  // Touch double-tap teleport
+  if (e.pointerType === 'touch') {
+    const now = performance.now();
+    const tapDist = Math.hypot(e.clientX - lastTapPos.x, e.clientY - lastTapPos.y);
+    if (now - lastTapTime < 340 && tapDist < 36) {
+      lastTapTime = 0;
+      const pt = raycastWalkableFloor(e.clientX, e.clientY);
+      if (pt) {
+        switchToLifeSize(pt.x, pt.z);
+        return;
+      }
+    }
+    lastTapTime = now;
+    lastTapPos.x = e.clientX;
+    lastTapPos.y = e.clientY;
+  }
+
+  // Click a door even from Bird's-Eye view
+  const door = raycastDoors({ clientX: e.clientX, clientY: e.clientY });
+  if (door) {
+    doorManager.toggleDoor(door);
+    updateDoorsButtonLabel();
+  }
+});
+
+// HUD buttons
+btnLifeSize.addEventListener('click', () => {
+  if (mode !== 'lifesize') switchToLifeSize();
+});
+
+btnBirdsEye.addEventListener('click', () => {
+  if (mode !== 'birdseye') switchToBirdsEye(false);
+});
+
+btnTopDown.addEventListener('click', () => {
+  if (mode === 'birdseye') switchToBirdsEye(true);
+});
+
+btnFps.addEventListener('click', () => {
+  if (mode === 'lifesize' && walkController) {
+    walkController.togglePointerLock();
+  }
+});
+
+btnDoors.addEventListener('click', () => {
+  if (!doorManager) return;
+  doorManager.setAllOpen(doorManager.areAnyClosed());
+  updateDoorsButtonLabel();
+});
+
+btnHelp.addEventListener('click', () => {
+  helpModal.classList.toggle('hidden');
+});
+
+btnHelpClose.addEventListener('click', () => {
+  helpModal.classList.add('hidden');
+});
+
+helpModal.addEventListener('click', (e) => {
+  if (e.target === helpModal) helpModal.classList.add('hidden');
+});
+
+// Keyboard shortcuts
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Tab' || e.code === 'KeyM') {
+    e.preventDefault();
+    if (mode === 'lifesize') switchToBirdsEye(false);
+    else switchToLifeSize();
+  } else if (e.code === 'KeyF' && mode === 'lifesize') {
+    e.preventDefault();
+    walkController?.togglePointerLock();
+  } else if (e.code === 'KeyR') {
+    if (mode === 'lifesize' && walkController) {
+      walkController.setPose(
+        CONFIG.initialPose.position.x,
+        CONFIG.initialPose.position.z,
+        CONFIG.initialPose.yaw,
+        CONFIG.initialPose.pitch
+      );
+    } else if (mode === 'birdseye') {
+      switchToBirdsEye(false);
+    }
+  } else if (e.key === '?') {
+    helpModal.classList.toggle('hidden');
+  } else if (e.code === 'Escape') {
+    helpModal.classList.add('hidden');
+  }
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ---------- Render Loop ----------
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const elapsed = clock.elapsedTime;
+
+  if (transition) {
+    const t = Math.min(1, (performance.now() / 1000 - transition.startTime) / transition.duration);
+    // Cubic ease-in-out
+    const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    camera.position.lerpVectors(transition.fromPos, transition.toPos, eased);
+    camera.quaternion.slerpQuaternions(transition.fromQuat, transition.toQuat, eased);
+
+    if (t >= 1) {
+      const cb = transition.onComplete;
+      transition = null;
+      cb?.();
+    }
+  } else if (mode === 'lifesize' && walkController) {
+    walkController.update(dt);
+    roomNameEl.textContent = collision.getRoomNameAt(
+      camera.position.x,
+      camera.position.z
+    );
+  } else if (mode === 'birdseye') {
+    orbitControls.update();
+  }
+
+  doorManager?.update(dt);
+  floorPlan?.update(camera, window.innerWidth, window.innerHeight, elapsed);
+  updateHoverFeedback(elapsed);
+
+  renderer.render(scene, camera);
+}
+
+// ---------- Bootstrap ----------
+async function init() {
+  try {
+    await Promise.all([loadSkybox(), loadApartment()]);
+    loadingBarFill.style.width = '100%';
+    loadingStatus.textContent = 'Preparing apartment…';
+
+    doorManager = new DoorManager(modelRoot);
+    collision = new CollisionSystem(modelRoot, doorManager);
+    floorPlan = new FloorPlanManager(scene, modelRoot, roomLabelsEl, (x, z) => {
+      switchToLifeSize(x, z);
+    });
+
+    walkController = new WalkController({
+      camera,
+      domElement: renderer.domElement,
+      collision,
+      joystickEl,
+      knobEl,
+      onDoorClick: (clientPos) => {
+        const door = raycastDoors(clientPos);
+        if (door) {
+          doorManager.toggleDoor(door);
+          updateDoorsButtonLabel();
+        }
+      },
+      onPointerLockChange: (locked) => {
+        btnFps.classList.toggle('active', locked);
+        crosshairEl.classList.toggle('hidden', !locked);
+        if (locked) {
+          modeHintEl.innerHTML =
+            '<kbd>WASD</kbd> Move &middot; Move mouse to look &middot; Click crosshair on door &middot; <kbd>Esc</kbd> Unlock';
+        } else if (mode === 'lifesize') {
+          modeHintEl.innerHTML =
+            '<kbd>WASD</kbd> / <kbd>Arrows</kbd> Move &middot; Drag to look &middot; Click doors to open';
+        }
+      },
+    });
+
+    // Place user in Living Room looking out toward the Balcony & sea view
+    walkController.setPose(
+      CONFIG.initialPose.position.x,
+      CONFIG.initialPose.position.z,
+      CONFIG.initialPose.yaw,
+      CONFIG.initialPose.pitch
+    );
+    roomNameEl.textContent = collision.getRoomNameAt(
+      camera.position.x,
+      camera.position.z
+    );
+    updateDoorsButtonLabel();
+
+    animate();
+
+    // Fade out loading screen smoothly
+    requestAnimationFrame(() => {
+      loadingScreen.classList.add('fade-out');
+    });
+  } catch (err) {
+    console.error('Failed to initialize CapeViewer:', err);
+    loadingStatus.textContent = `Error loading 3D model: ${err.message || err}`;
+  }
+}
+
+init();
