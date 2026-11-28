@@ -152,14 +152,7 @@ export class FloorPlanManager {
     for (const entry of this.roomEntries) {
       const el = document.createElement('span');
       el.className = 'room-label-tag';
-
-      const dot = document.createElement('span');
-      dot.className = 'room-label-dot';
-
-      const text = document.createElement('span');
-      text.textContent = entry.label;
-
-      el.append(dot, text);
+      el.textContent = entry.label;
       this.labelsContainer.appendChild(el);
       entry.el = el;
     }
