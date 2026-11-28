@@ -150,23 +150,16 @@ export class FloorPlanManager {
   _buildLabelDOM() {
     this.labelsContainer.innerHTML = '';
     for (const entry of this.roomEntries) {
-      const el = document.createElement('button');
-      el.type = 'button';
-      el.className = 'room-label-pill';
-      el.textContent = entry.label;
-      el.title = entry.walkable
-        ? `Double-click to teleport to ${entry.label}`
-        : entry.label;
+      const el = document.createElement('span');
+      el.className = 'room-label-tag';
 
-      if (entry.walkable) {
-        el.addEventListener('dblclick', (e) => {
-          e.stopPropagation();
-          this.onTeleportRequest(entry.position.x, entry.position.z);
-        });
-      } else {
-        el.style.cursor = 'default';
-      }
+      const dot = document.createElement('span');
+      dot.className = 'room-label-dot';
 
+      const text = document.createElement('span');
+      text.textContent = entry.label;
+
+      el.append(dot, text);
       this.labelsContainer.appendChild(el);
       entry.el = el;
     }

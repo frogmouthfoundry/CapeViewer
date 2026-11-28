@@ -314,6 +314,54 @@ html, body {
   white-space: nowrap;
 }
 
+/* ---------- Persistent Device-Aware Teleport Cue (Floor Plan Mode) ---------- */
+.teleport-cue {
+  position: fixed;
+  bottom: 92px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 23;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 8px;
+  color: rgba(255, 252, 245, 0.92);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.58), 0 0 2px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+  white-space: nowrap;
+  transition: color 0.18s ease, transform 0.2s ease;
+}
+
+.teleport-cue-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+  flex-shrink: 0;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.5));
+}
+
+.teleport-cue.is-active {
+  color: #ffffff;
+}
+
+@keyframes teleportCuePulse {
+  0%, 100% {
+    opacity: 0.85;
+    transform: translateX(-50%) scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.045);
+  }
+}
+
+.teleport-cue.is-intro-pulse {
+  animation: teleportCuePulse 1.6s ease-in-out infinite;
+}
+
 /* ---------- Bottom HUD ---------- */
 .hud-bottom {
   position: fixed;
@@ -328,28 +376,31 @@ html, body {
   pointer-events: none;
 }
 
+/* Non-clickable architectural room indicator (warm alabaster tag — distinct from dark interactive buttons) */
 .room-indicator {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  padding: 8px 15px;
-  border-radius: var(--radius-pill);
-  background: var(--glass-bg);
-  border: 1px solid var(--glass-border);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  box-shadow: var(--shadow-sm);
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(248, 243, 234, 0.82);
+  border: 1px solid rgba(118, 88, 48, 0.22);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #262018;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  box-shadow: 0 3px 12px rgba(24, 18, 10, 0.18);
+  pointer-events: none;
 }
 
 .room-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 8px rgba(229, 198, 142, 0.75);
+  background: #9a743d;
 }
 
 .mode-hint {
@@ -385,32 +436,36 @@ kbd {
   overflow: hidden;
 }
 
-.room-label-pill {
+/* Non-clickable Floor Plan Room Labels (matches Life-Size room indicator, distinct from dark buttons) */
+.room-label-tag {
   position: absolute;
   transform: translate(-50%, -50%);
-  padding: 3.5px 9px;
-  border-radius: var(--radius-pill);
-  background: rgba(15, 20, 28, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  color: #f7f9fc;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(248, 243, 234, 0.84);
+  border: 1px solid rgba(118, 88, 48, 0.24);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: #262018;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.045em;
   text-transform: uppercase;
   white-space: nowrap;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
-  pointer-events: auto;
-  cursor: pointer;
-  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+  box-shadow: 0 2px 8px rgba(24, 18, 10, 0.2);
+  pointer-events: none;
+  cursor: default;
 }
 
-.room-label-pill:hover {
-  background: rgba(28, 36, 50, 0.94);
-  border-color: var(--accent);
-  color: var(--accent);
-  transform: translate(-50%, -50%) scale(1.06);
+.room-label-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #9a743d;
+  flex-shrink: 0;
 }
 
 /* ---------- Mobile Touch Joystick ---------- */
@@ -1159,9 +1214,14 @@ kbd {
     transform: rotate(-90deg);
   }
 
-  /* Position Photo Gallery cleanly above the 26px peeking bottom drawer handle */
+  /* Position Photo Gallery & persistent teleport cue cleanly above the 26px peeking bottom drawer handle */
   .floorplan-cta-row {
     bottom: 42px;
+  }
+
+  .teleport-cue {
+    bottom: 104px;
+    font-size: 12px;
   }
 }
 
@@ -1210,9 +1270,15 @@ kbd {
     grid-template-columns: 1fr;
   }
 
-  .room-label-pill {
-    font-size: 10px;
-    padding: 3px 8px;
+  .room-label-tag {
+    font-size: 9px;
+    padding: 2.5px 6.5px;
+    gap: 4px;
+  }
+
+  .room-label-dot {
+    width: 4px;
+    height: 4px;
   }
 
   body.mode-floorplan .room-indicator {

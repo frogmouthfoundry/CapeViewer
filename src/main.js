@@ -32,6 +32,8 @@ const btnHelpClose = document.getElementById('btn-help-close');
 const galleryModal = document.getElementById('gallery-modal');
 const crosshairEl = document.getElementById('crosshair');
 const interactionTipEl = document.getElementById('interaction-tip');
+const teleportCueEl = document.getElementById('teleport-cue');
+const teleportCueTextEl = document.getElementById('teleport-cue-text');
 const roomNameEl = document.getElementById('room-name');
 const modeHintEl = document.getElementById('mode-hint');
 const joystickEl = document.getElementById('touch-joystick');
@@ -255,12 +257,12 @@ function createEntranceBackdrop(root) {
   return group;
 }
 
-// Unit Details drawer state: open by default on wide desktop (>= 1100px), collapsed on narrow/mobile
+// Unit Details drawer state: open by default on wide desktop Floor Plan (>= 1100px),
+// auto-minimized when entering Life-Size or on narrow/mobile screens.
 let detailsOpen = window.innerWidth >= 1100;
 let lastWasMobileSheet = window.innerWidth <= 920;
 
 function syncDetailsPanel() {
-  const showInMode = mode === 'birdseye';
   const isMobileSheet = window.innerWidth <= 920;
   // Auto-collapse smoothly if viewport crosses from desktop into mobile sheet layout
   if (isMobileSheet && !lastWasMobileSheet) {
@@ -268,15 +270,58 @@ function syncDetailsPanel() {
   }
   lastWasMobileSheet = isMobileSheet;
 
-  unitDetailsPanel.classList.toggle('hidden', !showInMode);
-  unitDetailsPanel.classList.toggle('is-open', showInMode && detailsOpen);
-  detailsScrim.classList.toggle('hidden', !(showInMode && detailsOpen && isMobileSheet));
-  btnDetailsHandle.setAttribute('aria-expanded', String(showInMode && detailsOpen));
+  // Keep drawer available in BOTH Floor Plan and Life-Size modes
+  unitDetailsPanel.classList.remove('hidden');
+  unitDetailsPanel.classList.toggle('is-open', detailsOpen);
+  detailsScrim.classList.toggle('hidden', !(detailsOpen && isMobileSheet));
+  btnDetailsHandle.setAttribute('aria-expanded', String(detailsOpen));
 }
 
 function setDetailsOpen(open) {
   detailsOpen = open;
   syncDetailsPanel();
+}
+
+// Device-aware teleport cue & first-load Living Room beacon
+const isTouchCapable =
+  'ontouchstart' in window || navigator.maxTouchPoints > 0;
+const defaultTeleportCue = isTouchCapable
+  ? 'Double-tap any room to teleport'
+  : 'Double-click any room to teleport';
+let introBeaconActive = true;
+let introBeaconTimer = null;
+let touchTapResetTimer = null;
+
+function setTeleportCueText(text, highlight = false) {
+  teleportCueTextEl.textContent = text;
+  teleportCueEl.classList.toggle('is-active', highlight);
+}
+
+function dismissIntroBeacon() {
+  if (!introBeaconActive) return;
+  introBeaconActive = false;
+  if (introBeaconTimer) {
+    clearTimeout(introBeaconTimer);
+    introBeaconTimer = null;
+  }
+  teleportCueEl.classList.remove('is-intro-pulse');
+}
+
+function showIntroBeacon() {
+  if (!introBeaconActive || !floorPlan) return;
+  const livingCenter = floorPlan.getRoomCenter('Living');
+  if (livingCenter) {
+    floorPlan.showReticleAt(new THREE.Vector3(livingCenter.x, 0.02, livingCenter.z));
+  }
+  teleportCueEl.classList.add('is-intro-pulse');
+  introBeaconTimer = setTimeout(() => {
+    if (introBeaconActive) {
+      dismissIntroBeacon();
+      if (mode === 'birdseye' && !hasPointerMoved) {
+        floorPlan?.hideReticle();
+      }
+    }
+  }, 4800);
 }
 // Smooth camera transition state
 let transition = null;
@@ -433,11 +478,15 @@ function switchToBirdsEye(topDown = false, immediate = false) {
   btnBirdsEye.setAttribute('aria-selected', 'true');
   btnTopDown.classList.remove('hidden');
   floorplanCtaRow.classList.remove('hidden');
+  teleportCueEl.classList.remove('hidden');
+  setTeleportCueText(defaultTeleportCue, false);
   btnFps.classList.add('hidden');
   crosshairEl.classList.add('hidden');
   modeHintEl.classList.add('hidden');
   document.body.classList.add('mode-floorplan');
   roomNameEl.textContent = 'Floor Plan';
+  // Open by default on wide desktop Floor Plan; keep collapsed on mobile
+  detailsOpen = window.innerWidth >= 1100;
   syncDetailsPanel();
 
   const pose = floorPlan.getDefaultBirdsEyePose(topDown, camera.aspect);
@@ -473,6 +522,7 @@ function switchToLifeSize(targetX = null, targetZ = null, customYaw = null) {
   mode = 'lifesize';
   orbitControls.enabled = false;
   galleryCarousel?.close();
+  dismissIntroBeacon();
   floorPlan.setLabelsVisible(false);
   floorPlan.setCeilingsVisible(true);
   if (entranceBackdrop) entranceBackdrop.visible = true;
@@ -487,9 +537,12 @@ function switchToLifeSize(targetX = null, targetZ = null, customYaw = null) {
   btnLifeSize.setAttribute('aria-selected', 'true');
   btnTopDown.classList.add('hidden');
   floorplanCtaRow.classList.add('hidden');
+  teleportCueEl.classList.add('hidden');
   btnFps.classList.remove('hidden');
   modeHintEl.classList.remove('hidden');
   document.body.classList.remove('mode-floorplan');
+  // Auto-minimize Unit Details drawer when entering Life-Size mode (still expandable via handle)
+  detailsOpen = false;
   syncDetailsPanel();
   modeHintEl.innerHTML =
     '<kbd>WASD</kbd> / <kbd>Arrows</kbd> Move &middot; Drag to look &middot; Click doors to open';
@@ -592,10 +645,13 @@ function updateHoverFeedback(now) {
   } else {
     if (!hasPointerMoved) {
       doorManager.setHoveredDoor(null);
-      floorPlan.hideReticle();
+      if (!introBeaconActive) {
+        floorPlan.hideReticle();
+      }
       hideTip();
       return;
     }
+    dismissIntroBeacon();
     // Bird's-eye mode: check door click OR walkable floor teleport reticle
     const door = raycastDoors(lastPointerClient);
     doorManager.setHoveredDoor(door);
@@ -603,7 +659,8 @@ function updateHoverFeedback(now) {
       floorPlan.hideReticle();
       viewport.classList.add('is-hover-interactive');
       const action = door.isOpen ? 'Close' : 'Open';
-      showTip(`Click to ${action} ${door.label}`);
+      setTeleportCueText(`Click to ${action} ${door.label}`, true);
+      hideTip();
       return;
     }
 
@@ -612,10 +669,13 @@ function updateHoverFeedback(now) {
       floorPlan.showReticleAt(pt);
       viewport.classList.add('is-hover-interactive');
       const rName = collision.getRoomNameAt(pt.x, pt.z);
-      showTip(`Double-click to teleport to ${rName}`);
+      const verb = isTouchCapable ? 'Double-tap' : 'Double-click';
+      setTeleportCueText(`${verb} to teleport to ${rName}`, true);
+      hideTip();
     } else {
       floorPlan.hideReticle();
       viewport.classList.remove('is-hover-interactive');
+      setTeleportCueText(defaultTeleportCue, false);
       hideTip();
     }
   }
@@ -638,7 +698,12 @@ renderer.domElement.addEventListener('pointermove', (e) => {
 renderer.domElement.addEventListener('pointerleave', () => {
   hasPointerMoved = false;
   doorManager?.setHoveredDoor(null);
-  floorPlan?.hideReticle();
+  if (!introBeaconActive) {
+    floorPlan?.hideReticle();
+  }
+  if (mode === 'birdseye') {
+    setTeleportCueText(defaultTeleportCue, false);
+  }
   hideTip();
 });
 
@@ -664,21 +729,34 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   const moved = Math.hypot(e.clientX - birdDownPos.x, e.clientY - birdDownPos.y);
   if (moved > 6) return;
 
-  // Touch double-tap teleport
+  // Touch single-tap preview ring & double-tap teleport
   if (e.pointerType === 'touch') {
+    dismissIntroBeacon();
     const now = performance.now();
     const tapDist = Math.hypot(e.clientX - lastTapPos.x, e.clientY - lastTapPos.y);
-    if (now - lastTapTime < 340 && tapDist < 36) {
+    const pt = raycastWalkableFloor(e.clientX, e.clientY);
+    if (now - lastTapTime < 420 && tapDist < 44 && pt) {
       lastTapTime = 0;
-      const pt = raycastWalkableFloor(e.clientX, e.clientY);
-      if (pt) {
-        switchToLifeSize(pt.x, pt.z);
-        return;
-      }
+      if (touchTapResetTimer) clearTimeout(touchTapResetTimer);
+      switchToLifeSize(pt.x, pt.z);
+      return;
     }
     lastTapTime = now;
     lastTapPos.x = e.clientX;
     lastTapPos.y = e.clientY;
+    if (pt) {
+      floorPlan.showReticleAt(pt);
+      const rName = collision.getRoomNameAt(pt.x, pt.z);
+      setTeleportCueText(`Tap again to teleport to ${rName}`, true);
+      if (touchTapResetTimer) clearTimeout(touchTapResetTimer);
+      touchTapResetTimer = setTimeout(() => {
+        if (mode === 'birdseye') {
+          floorPlan.hideReticle();
+          setTeleportCueText(defaultTeleportCue, false);
+        }
+      }, 2400);
+      return;
+    }
   }
 
   // Click a door even from Bird's-Eye view
@@ -710,7 +788,7 @@ galleryLauncher.addEventListener('click', () => {
 });
 
 btnDetailsHandle.addEventListener('click', () => {
-  if (mode === 'birdseye') setDetailsOpen(!detailsOpen);
+  setDetailsOpen(!detailsOpen);
 });
 
 detailsScrim.addEventListener('click', () => {
@@ -751,7 +829,7 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'KeyG' && mode === 'birdseye') {
     e.preventDefault();
     galleryCarousel?.toggle();
-  } else if (e.code === 'KeyI' && mode === 'birdseye') {
+  } else if (e.code === 'KeyI') {
     e.preventDefault();
     setDetailsOpen(!detailsOpen);
   } else if (e.code === 'KeyF' && mode === 'lifesize') {
@@ -872,9 +950,10 @@ async function init() {
       },
     });
 
-    // Start directly on angled 3D Bird's-Eye Floor Plan mode
+    // Start directly on angled 3D Bird's-Eye Floor Plan mode + gentle first-load teleport beacon
     updateDoorsButtonLabel();
     switchToBirdsEye(false, true);
+    showIntroBeacon();
 
     animate();
 
