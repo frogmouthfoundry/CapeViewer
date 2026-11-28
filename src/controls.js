@@ -165,8 +165,9 @@ export class WalkController {
       }
 
       const sens = e.pointerType === 'touch' ? CONFIG.lookSensitivity * 1.45 : CONFIG.lookSensitivity;
-      this.yaw += dx * sens;
-      this.pitch = THREE.MathUtils.clamp(this.pitch + dy * sens, -1.38, 1.38);
+      // Natural camera-direction drag: drag right -> look right (CW), drag up -> look up
+      this.yaw -= dx * sens;
+      this.pitch = THREE.MathUtils.clamp(this.pitch - dy * sens, -1.38, 1.38);
       this.applyRotation();
     });
 

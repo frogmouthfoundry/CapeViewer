@@ -17,7 +17,7 @@ const loadingStatus = document.getElementById('loading-status');
 const btnLifeSize = document.getElementById('btn-mode-lifesize');
 const btnBirdsEye = document.getElementById('btn-mode-birdseye');
 const btnTopDown = document.getElementById('btn-topdown');
-const btnGallery = document.getElementById('btn-gallery');
+const galleryLauncher = document.getElementById('gallery-launcher');
 const btnFps = document.getElementById('btn-fps');
 const btnDoors = document.getElementById('btn-doors');
 const btnDoorsLabel = document.getElementById('btn-doors-label');
@@ -281,12 +281,12 @@ function switchToBirdsEye(topDown = false) {
   btnBirdsEye.classList.add('active');
   btnBirdsEye.setAttribute('aria-selected', 'true');
   btnTopDown.classList.remove('hidden');
-  btnGallery.classList.remove('hidden');
+  galleryLauncher.classList.remove('hidden');
   btnFps.classList.add('hidden');
   crosshairEl.classList.add('hidden');
   roomNameEl.textContent = 'Floor Plan';
   modeHintEl.innerHTML =
-    '<strong>Double-click</strong> any floor spot to teleport &middot; Drag to orbit &middot; Click <strong>Photos</strong> for gallery';
+    '<strong>Double-click</strong> any floor spot to teleport &middot; Drag to orbit &middot; Scroll to zoom';
 
   const pose = floorPlan.getDefaultBirdsEyePose(topDown);
   const dummyCam = camera.clone();
@@ -323,7 +323,7 @@ function switchToLifeSize(targetX = null, targetZ = null, customYaw = null) {
   btnLifeSize.classList.add('active');
   btnLifeSize.setAttribute('aria-selected', 'true');
   btnTopDown.classList.add('hidden');
-  btnGallery.classList.add('hidden');
+  galleryLauncher.classList.add('hidden');
   btnFps.classList.remove('hidden');
   modeHintEl.innerHTML =
     '<kbd>WASD</kbd> / <kbd>Arrows</kbd> Move &middot; Drag to look &middot; Click doors to open';
@@ -536,7 +536,7 @@ btnTopDown.addEventListener('click', () => {
   if (mode === 'birdseye') switchToBirdsEye(true);
 });
 
-btnGallery.addEventListener('click', () => {
+galleryLauncher.addEventListener('click', () => {
   if (mode === 'birdseye') galleryCarousel?.toggle();
 });
 
