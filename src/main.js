@@ -403,11 +403,11 @@ function switchToBirdsEye(topDown = false, immediate = false) {
   galleryLauncher.classList.remove('hidden');
   btnFps.classList.add('hidden');
   crosshairEl.classList.add('hidden');
+  modeHintEl.classList.add('hidden');
+  document.body.classList.add('mode-floorplan');
   roomNameEl.textContent = 'Floor Plan';
-  modeHintEl.innerHTML =
-    '<strong>Double-click</strong> any floor spot to teleport &middot; Drag to orbit &middot; Scroll to zoom';
 
-  const pose = floorPlan.getDefaultBirdsEyePose(topDown);
+  const pose = floorPlan.getDefaultBirdsEyePose(topDown, camera.aspect);
   if (immediate) {
     transition = null;
     camera.position.copy(pose.position);
@@ -455,6 +455,8 @@ function switchToLifeSize(targetX = null, targetZ = null, customYaw = null) {
   btnTopDown.classList.add('hidden');
   galleryLauncher.classList.add('hidden');
   btnFps.classList.remove('hidden');
+  modeHintEl.classList.remove('hidden');
+  document.body.classList.remove('mode-floorplan');
   modeHintEl.innerHTML =
     '<kbd>WASD</kbd> / <kbd>Arrows</kbd> Move &middot; Drag to look &middot; Click doors to open';
 

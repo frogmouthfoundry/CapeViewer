@@ -202,18 +202,21 @@ export class FloorPlanManager {
     this.reticleGroup.visible = false;
   }
 
-  getDefaultBirdsEyePose(topDown = false) {
+  getDefaultBirdsEyePose(topDown = false, aspect = 1.5) {
     const c = this.apartmentCenter;
     const span = Math.max(this.apartmentSize.x, this.apartmentSize.z);
+    // Pull back gently on narrow portrait mobile screens so the entire floor plan width stays visible
+    const portraitScale = aspect < 1.0 ? Math.min(1.85, 1.05 / Math.max(aspect, 0.45)) : 1.0;
+    const dist = span * portraitScale;
     if (topDown) {
       return {
-        position: new THREE.Vector3(c.x, span * 1.18, c.z + 0.15),
+        position: new THREE.Vector3(c.x, dist * 1.18, c.z + 0.15),
         target: new THREE.Vector3(c.x, 0, c.z),
       };
     }
     // Slight architectural cutaway angle with North at top of screen
     return {
-      position: new THREE.Vector3(c.x, span * 1.05, c.z + span * 0.42),
+      position: new THREE.Vector3(c.x, dist * 1.05, c.z + dist * 0.42),
       target: new THREE.Vector3(c.x, 0, c.z),
     };
   }

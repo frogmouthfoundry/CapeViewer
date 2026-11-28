@@ -129,17 +129,14 @@
     <div id="touch-knob" class="touch-knob"></div>
   </div>
 
-  <!-- Prominent Floating Photo Gallery Stack Launcher (Floor Plan Mode) -->
+  <!-- Prominent Centered Photo Gallery Stack Launcher (Floor Plan Mode) -->
   <button id="gallery-launcher" type="button" class="gallery-launcher hidden" title="Open apartment photo gallery (G)">
     <span class="launcher-stack" aria-hidden="true">
       <img src="./assets/gallery/master_room_thumb.jpg" alt="" class="launcher-card launcher-card-back" />
       <img src="./assets/gallery/balcony_thumb.jpg" alt="" class="launcher-card launcher-card-mid" />
       <img src="./assets/gallery/living_room_thumb.jpg" alt="" class="launcher-card launcher-card-front" />
     </span>
-    <span class="launcher-text">
-      <span class="launcher-title">Photo Gallery</span>
-      <span class="launcher-sub">8 real photos</span>
-    </span>
+    <span class="launcher-title">Photo Gallery</span>
   </button>
 
   <!-- Frameless 3D Cover Flow Photo Gallery Carousel -->
@@ -150,7 +147,6 @@
         <span id="gallery-counter" class="gallery-counter">1 / 8</span>
       </div>
       <div class="gallery-header-actions">
-        <button id="gallery-teleport" type="button" class="gallery-teleport-btn">Teleport</button>
         <button id="gallery-close" type="button" class="help-close" aria-label="Close gallery">&times;</button>
       </div>
     </div>
@@ -159,18 +155,21 @@
       <div id="coverflow-track" class="coverflow-track"></div>
     </div>
 
-    <div class="coverflow-bottombar">
-      <button id="gallery-prev" type="button" class="coverflow-arrow" aria-label="Previous photo">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
-      </button>
-      <div id="gallery-dots" class="gallery-dots" role="tablist" aria-label="Select photo"></div>
-      <button id="gallery-next" type="button" class="coverflow-arrow" aria-label="Next photo">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="9 18 15 12 9 6" />
-        </svg>
-      </button>
+    <div class="coverflow-controls-stack">
+      <button id="gallery-teleport" type="button" class="gallery-teleport-btn">Teleport</button>
+      <div class="coverflow-bottombar">
+        <button id="gallery-prev" type="button" class="coverflow-arrow" aria-label="Previous photo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6" />
+          </svg>
+        </button>
+        <div id="gallery-dots" class="gallery-dots" role="tablist" aria-label="Select photo"></div>
+        <button id="gallery-next" type="button" class="coverflow-arrow" aria-label="Next photo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="9 18 15 12 9 6" />
+          </svg>
+        </button>
+      </div>
     </div>
   </div>
 

@@ -10,6 +10,9 @@ _refs/textures/*.heic
 _refs/pics/
 _refs/3Dmodels/
 
+# Shareable screenshots & walkthrough videos
+_screenshots/
+
 # Python / OS / Editor artifacts
 __pycache__/
 *.pyc

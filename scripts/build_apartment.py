@@ -295,6 +295,8 @@ def build_materials():
     make_solid_material("Mat_FridgeMetal", color=(0.14, 0.145, 0.158, 1.0), roughness=0.26, metallic=0.88)
     make_solid_material("Mat_WasherBody", color=(0.12, 0.125, 0.138, 1.0), roughness=0.35, metallic=0.35)
     make_solid_material("Mat_MetalBrushed", color=(0.72, 0.71, 0.68, 1.0), roughness=0.24, metallic=0.94)
+    make_solid_material("Mat_Chrome", color=(0.88, 0.89, 0.90, 1.0), roughness=0.08, metallic=0.98)
+    make_solid_material("Mat_ShowerNozzle", color=(0.24, 0.34, 0.46, 1.0), roughness=0.55, metallic=0.0)
     make_solid_material("Mat_Cooktop", color=(0.04, 0.04, 0.05, 1.0), roughness=0.08, metallic=0.15)
     make_solid_material("Mat_Mirror", color=(0.93, 0.95, 0.96, 1.0), roughness=0.03, metallic=0.98)
     make_solid_material(
@@ -675,39 +677,16 @@ def build_walls():
 
     # ---- WALK-IN CLOSET, MASTER BATH, AC WALLS ----
     create_box("Wall_WIC_MasterBath", X_WIC_E, X_MBATH_W, Y_HALL_N, Y_BATH_N, 0.0, CEIL_1, "Mat_Walls", col)
-    create_wall_with_openings(
-        "Wall_MasterBath_AC",
-        axis="y",
-        fixed_lo=X_MBATH_E,
-        fixed_hi=X_AC_W,
-        span_lo=Y_BATH_S,
-        span_hi=Y_BATH_N,
-        z0=0.0,
-        z1=CEIL_1,
-        openings=[(5.10, 5.85, 0.90, 2.15)],
-        mat_name="Mat_Walls",
-        col_name=col,
-    )
+    # Solid wall between Master Bath and AC Ledge (NO window opening!)
+    create_box("Wall_MasterBath_AC", X_MBATH_E, X_AC_W, Y_BATH_S, Y_BATH_N, 0.0, CEIL_1, "Mat_Walls", col)
     create_box("Wall_AC_South", X_MBATH_E, X_EAST + EXT_T, Y_HALL_N, Y_BATH_S, 0.0, CEIL_1, "Mat_Walls", col)
 
     # Master Bath interior wall tiles:
     # - West & North walls = marble (90x90)!
-    # - East wall (closest to AC ledge) = wavy texture (10-15cm horizontal ridges)!
+    # - East wall (closest to AC ledge) = solid wavy texture (10-15cm horizontal ridges, NO window)!
     create_box("Tile_MBath_West", X_MBATH_W + EPS, X_MBATH_W + t_lin, Y_BATH_S, Y_BATH_N - t_lin, 0.0, CEIL_1 - EPS, "Mat_Marble", col)
     create_box("Tile_MBath_North", X_MBATH_W + EPS, X_MBATH_E - EPS, Y_BATH_N - t_lin, Y_BATH_N - EPS, 0.0, CEIL_1 - EPS, "Mat_Marble", col)
-    create_wall_with_openings(
-        "Tile_MBath_East_Wavy",
-        axis="y",
-        fixed_lo=X_MBATH_E - t_lin,
-        fixed_hi=X_MBATH_E - EPS,
-        span_lo=Y_BATH_S,
-        span_hi=Y_BATH_N - t_lin,
-        z0=0.0,
-        z1=CEIL_1 - EPS,
-        openings=[(5.10, 5.85, 0.90, 2.15)],
-        mat_name="Mat_Wavy",
-        col_name=col,
-    )
+    create_box("Tile_MBath_East_Wavy", X_MBATH_E - t_lin, X_MBATH_E - EPS, Y_BATH_S, Y_BATH_N - t_lin, 0.0, CEIL_1 - EPS, "Mat_Wavy", col)
 
     # Master Bath South wall: FROSTED GLASS partition + sliding door opening (x = 9.55..10.40)
     mb_door_x0, mb_door_x1 = 9.55, 10.40
@@ -1426,6 +1405,145 @@ def build_bathrooms():
     create_box("MasterBath_Shower_Curb", 10.48, 10.54, Y_BATH_S, Y_BATH_N - 0.010, -0.007, 0.05, "Mat_Marble", col)
     create_box("MasterBath_Shower_Glass", 10.503, 10.517, Y_BATH_S + 0.65, Y_BATH_N - 0.02, 0.05 + EPS, 2.15, "Mat_ClearGlass", col)
 
+    # ---- SHOWER HEADS (Ceiling-mounted, non-recessed, prefixed `CeilingShower_` to hide with ceilings) ----
+    # ---- & CONCEALED CHROME SHOWER MIXER KNOBS (at 95cm height, matching _refs/shower-head.HEIC & shower-knob.HEIC) ----
+    def create_rain_showerhead(name, cx, cy, ceil_z):
+        """Square 28x28cm polished chrome ceiling rain showerhead on 12cm drop arm with nozzle grid."""
+        bm = bmesh.new()
+        # 1. Circular ceiling escutcheon plate flush against ceiling
+        bmesh.ops.create_cone(
+            bm, cap_ends=True, segments=20, radius1=0.032, radius2=0.032, depth=0.008,
+            matrix=Matrix.Translation((cx, cy, ceil_z - 0.004)),
+        )
+        # 2. 12cm vertical chrome drop arm
+        arm_len = 0.12
+        bmesh.ops.create_cone(
+            bm, cap_ends=True, segments=16, radius1=0.010, radius2=0.010, depth=arm_len,
+            matrix=Matrix.Translation((cx, cy, ceil_z - 0.008 - arm_len * 0.5)),
+        )
+        # 3. Ball swivel collar
+        head_top = ceil_z - 0.008 - arm_len - 0.012
+        bmesh.ops.create_cone(
+            bm, cap_ends=True, segments=16, radius1=0.016, radius2=0.013, depth=0.016,
+            matrix=Matrix.Translation((cx, cy, head_top + 0.008)),
+        )
+        # 4. Square 28x28cm x 1.5cm rain head body
+        head_w = 0.28
+        head_t = 0.015
+        head_bot = head_top - head_t
+        bmesh.ops.create_cube(
+            bm, size=1.0,
+            matrix=Matrix.Translation((cx, cy, head_bot + head_t * 0.5)) @ Matrix.Diagonal((head_w, head_w, head_t, 1.0)),
+        )
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        mesh = bpy.data.meshes.new(name)
+        bm.to_mesh(mesh)
+        bm.free()
+        obj = bpy.data.objects.new(name, mesh)
+        obj.data.materials.append(MATERIALS["Mat_Chrome"])
+        link_obj(obj, "03_Ceilings")
+
+        # 5. Subtle 7x7 nozzle grid on underside face (separate dark-blue/rubber nozzle material)
+        bm_n = bmesh.new()
+        grid = 7
+        span = head_w - 0.045
+        step = span / (grid - 1)
+        for ix in range(grid):
+            for iy in range(grid):
+                nx = cx - span * 0.5 + ix * step
+                ny = cy - span * 0.5 + iy * step
+                bmesh.ops.create_cone(
+                    bm_n, cap_ends=True, segments=6, radius1=0.0032, radius2=0.0022, depth=0.004,
+                    matrix=Matrix.Translation((nx, ny, head_bot - 0.002)),
+                )
+        bmesh.ops.recalc_face_normals(bm_n, faces=bm_n.faces)
+        n_mesh = bpy.data.meshes.new(f"{name}_Nozzles")
+        bm_n.to_mesh(n_mesh)
+        bm_n.free()
+        n_obj = bpy.data.objects.new(f"{name}_Nozzles", n_mesh)
+        n_obj.data.materials.append(MATERIALS["Mat_ShowerNozzle"])
+        link_obj(n_obj, "03_Ceilings")
+
+    def create_shower_knob(name, wall_x, cy, cz, face_dir):
+        """
+        Model the antoniolupi polished chrome concealed shower mixer from _refs/shower-knob.HEIC:
+          - 12cm W x 18cm H x 0.8cm beveled rectangular wall plate centered at (wall_x, cy, cz)
+          - Upper horizontal cylindrical mixer barrel + flat downward-pointing lever handle
+          - Lower smaller cylindrical diverter pin below the mixer
+        `face_dir`: +1.0 (facing East from West wall) or -1.0 (facing West from East wall).
+        """
+        bm = bmesh.new()
+        plate_w = 0.12
+        plate_h = 0.18
+        plate_t = 0.008
+
+        # 1. Vertical rectangular chrome backplate flush against tiled shower wall
+        bmesh.ops.create_cube(
+            bm, size=1.0,
+            matrix=Matrix.Translation((wall_x + face_dir * plate_t * 0.5, cy, cz))
+            @ Matrix.Diagonal((plate_t, plate_w, plate_h, 1.0)),
+        )
+        # 2. Upper cylindrical mixer barrel (r=2.5cm, protruding 5.6cm from plate)
+        mix_z = cz + 0.032
+        mix_len = 0.056
+        bmesh.ops.create_cone(
+            bm, cap_ends=True, segments=24, radius1=0.025, radius2=0.024, depth=mix_len,
+            matrix=Matrix.Translation((wall_x + face_dir * (plate_t + mix_len * 0.5), cy, mix_z))
+            @ Matrix.Rotation(math.pi * 0.5, 4, "Y"),
+        )
+        # Front cap collar slightly stepped
+        cap_x = wall_x + face_dir * (plate_t + mix_len + 0.006)
+        bmesh.ops.create_cone(
+            bm, cap_ends=True, segments=24, radius1=0.025, radius2=0.023, depth=0.012,
+            matrix=Matrix.Translation((cap_x, cy, mix_z))
+            @ Matrix.Rotation(math.pi * 0.5, 4, "Y"),
+        )
+        # 3. Sleek flat downward-pointing chrome mixer lever (1.8cm wide x 1.0cm thick x 9.5cm long)
+        lev_x = wall_x + face_dir * (plate_t + mix_len + 0.006)
+        lev_len = 0.095
+        bmesh.ops.create_cube(
+            bm, size=1.0,
+            matrix=Matrix.Translation((lev_x, cy, mix_z - lev_len * 0.5 + 0.012))
+            @ Matrix.Diagonal((0.012, 0.018, lev_len, 1.0)),
+        )
+        # 4. Lower cylindrical diverter pull pin (r=0.95cm, protruding 4.4cm from plate)
+        div_z = cz - 0.036
+        div_len = 0.044
+        bmesh.ops.create_cone(
+            bm, cap_ends=True, segments=18, radius1=0.0095, radius2=0.0085, depth=div_len,
+            matrix=Matrix.Translation((wall_x + face_dir * (plate_t + div_len * 0.5), cy, div_z))
+            @ Matrix.Rotation(math.pi * 0.5, 4, "Y"),
+        )
+        # Diverter tip knob
+        bmesh.ops.create_cone(
+            bm, cap_ends=True, segments=18, radius1=0.011, radius2=0.011, depth=0.010,
+            matrix=Matrix.Translation((wall_x + face_dir * (plate_t + div_len + 0.005), cy, div_z))
+            @ Matrix.Rotation(math.pi * 0.5, 4, "Y"),
+        )
+
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        mesh = bpy.data.meshes.new(name)
+        bm.to_mesh(mesh)
+        bm.free()
+        obj = bpy.data.objects.new(name, mesh)
+        obj.data.materials.append(MATERIALS["Mat_Chrome"])
+        link_obj(obj, col)
+
+    # Bathroom 2: 1 knob centered on West dark-marble wall at 95cm + 1 ceiling rain head centered in shower
+    b2_sh_yc = (Y_BATH_S + Y_BATH_N) * 0.5          # 5.63m
+    create_shower_knob("Bath2_ShowerKnob", X_B2_W + 0.009, b2_sh_yc, 0.95, face_dir=1.0)
+    create_rain_showerhead("CeilingShower_Bath2", (X_B2_W + 5.62) * 0.5, b2_sh_yc, CEIL_1)
+
+    # Bathroom 1 (Master Bath): 2 knobs at 95cm on East wavy wall & 2 ceiling rain heads equidistant (1/3 and 2/3 along Y!)
+    mb_sh_len = Y_BATH_N - Y_BATH_S                 # 1.74m
+    mb_sh_y1 = Y_BATH_S + mb_sh_len / 3.0           # 5.34m
+    mb_sh_y2 = Y_BATH_S + 2.0 * mb_sh_len / 3.0     # 5.92m
+    mb_sh_xc = (10.52 + X_MBATH_E) * 0.5            # 10.985m
+    create_shower_knob("MasterBath_ShowerKnob_1", X_MBATH_E - 0.009, mb_sh_y1, 0.95, face_dir=-1.0)
+    create_shower_knob("MasterBath_ShowerKnob_2", X_MBATH_E - 0.009, mb_sh_y2, 0.95, face_dir=-1.0)
+    create_rain_showerhead("CeilingShower_MasterBath_1", mb_sh_xc, mb_sh_y1, CEIL_1)
+    create_rain_showerhead("CeilingShower_MasterBath_2", mb_sh_xc, mb_sh_y2, CEIL_1)
+
 
 def build_bedroom2_loft():
     """
@@ -1716,8 +1834,9 @@ def build_lighting_and_cameras():
     add_camera("Cam_Master_Bath", (11.1, 1.1, 1.55), (9.3, 4.9, 1.50), lens=18.0)
     # Interior close-ups of Bath 2 & Master Bath (accent walls, sinks, toilets, frosted shower door, wavy wall)
     add_camera("Cam_Bath2_Interior", (6.55, 5.15, 1.42), (5.35, 5.75, 1.10), lens=16.0)
+    add_camera("Cam_Bath2_Shower", (5.52, 4.92, 1.45), (4.95, 5.75, 1.70), lens=15.0)
     add_camera("Cam_Bath2_Vanity", (5.80, 5.15, 1.42), (7.00, 5.75, 0.95), lens=17.0)
-    add_camera("Cam_MasterBath_Interior", (9.55, 4.88, 1.45), (10.35, 5.90, 1.15), lens=17.0)
+    add_camera("Cam_MasterBath_Interior", (9.55, 4.88, 1.45), (11.15, 5.75, 1.55), lens=16.0)
     add_camera("Cam_MasterBath_Vanity", (10.35, 5.10, 1.42), (8.95, 5.70, 0.95), lens=17.0)
     add_camera("Cam_Kitchen_Appliances", (3.20, 4.35, 1.35), (4.20, 5.70, 1.05), lens=18.0)
     add_camera("Cam_Kitchen_Washer", (3.85, 4.95, 1.05), (2.75, 6.05, 0.65), lens=18.0)
@@ -1737,7 +1856,9 @@ def render_previews(mode: str = "all"):
     ceil_col = get_collection("03_Ceilings")
 
     ceil_col.hide_render = True
-    if mode == "only_latest":
+    if mode == "only_showers":
+        top_cams = []
+    elif mode == "only_latest":
         top_cams = [("Cam_TopDown_Plan", "02_topdown_plan.jpg")]
     elif mode == "only_sink":
         top_cams = []
@@ -1756,7 +1877,13 @@ def render_previews(mode: str = "all"):
         bpy.ops.render.render(write_still=True)
 
     ceil_col.hide_render = False
-    if mode == "only_latest":
+    if mode == "only_showers":
+        int_cams = [
+            ("Cam_Bath2_Shower", "14_bath2_shower.jpg"),
+            ("Cam_MasterBath_Interior", "08_masterbath_interior.jpg"),
+            ("Cam_MasterBath_Vanity", "10_masterbath_vanity.jpg"),
+        ]
+    elif mode == "only_latest":
         int_cams = [
             ("Cam_Bed2_Loft", "04_bedroom2_loft.jpg"),
             ("Cam_Balcony", "06_balcony_railing.jpg"),
@@ -1842,7 +1969,9 @@ def export_validation():
 
 def main():
     skip_renders = "--skip-renders" in sys.argv
-    if "--only-latest" in sys.argv:
+    if "--only-showers" in sys.argv:
+        mode = "only_showers"
+    elif "--only-latest" in sys.argv:
         mode = "only_latest"
     elif "--only-sink" in sys.argv:
         mode = "only_sink"
