@@ -25,10 +25,10 @@ python3 -m http.server 8080
 ```
 Then open `http://localhost:8080`.
 
-## Deploying on Cloudflare Pages (`thecape0608.com`)
+## Deploying on Cloudflare Pages (`thecape0608.us`)
 
 1. In **Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git**, select `frogmouthfoundry/CapeViewer`.
 2. **Build command:** *(leave blank — zero-build static site)*
 3. **Build output directory:** `.` (root)
 4. Click **Save and Deploy**.
-5. Under the Pages project's **Custom domains** tab, add `thecape0608.com` (and optionally `www.thecape0608.com`). Cloudflare automatically configures DNS and SSL.
+5. Under the Pages project's **Custom domains** tab, add `thecape0608.us` (and optionally `www.thecape0608.us`). Cloudflare automatically configures DNS and SSL.
