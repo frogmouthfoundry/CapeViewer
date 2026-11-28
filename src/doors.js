@@ -15,6 +15,7 @@ export class DoorManager {
     this._discoverHingedDoors();
     this._discoverSlidingDoors();
     this._discoverSingleSlidingDoor('SlidingMasterBath', 'Master Bath Sliding Door', 0.82);
+    this._discoverSlidingClosetZ('SlidingLoftCloset', 'Loft Black Glass Closet Doors');
   }
 
   _discoverHingedDoors() {
@@ -235,6 +236,81 @@ export class DoorManager {
     this._registerDoor(door);
   }
 
+  _discoverSlidingClosetZ(prefix, defaultLabel) {
+    const panel1 = [];
+    const panel2 = [];
+    let trackNode = null;
+
+    this.modelRoot.traverse((obj) => {
+      if (!obj.isMesh) return;
+      if (obj.name === `${prefix}_Track_T` || obj.name === `${prefix}_Track_B`) {
+        trackNode = obj;
+      } else if (obj.name.startsWith(`${prefix}_Panel1_`)) {
+        panel1.push(obj);
+      } else if (obj.name.startsWith(`${prefix}_Panel2_`)) {
+        panel2.push(obj);
+      }
+    });
+
+    if (panel1.length === 0 || panel2.length === 0) return;
+
+    const getBox = (meshes) => {
+      const b = new THREE.Box3();
+      for (const m of meshes) {
+        m.updateWorldMatrix(true, false);
+        b.expandByObject(m);
+      }
+      return b;
+    };
+
+    const box1 = getBox(panel1); // South (max.z)
+    const box2 = getBox(panel2); // North (min.z)
+    const trackBox = trackNode ? new THREE.Box3().setFromObject(trackNode) : box1.clone().union(box2);
+
+    const origZ = panel2.map((m) => m.position.z);
+    // Closed: align Panel 2's North edge flush with track North jamb (min.z + 0.028)
+    const closedOffset = (trackBox.min.z + 0.028) - box2.min.z;
+    // Open: slide Panel 2 South (+Z) to stack cleanly in front of South Panel 1
+    const openOffset = box1.max.z - box2.max.z;
+
+    const xCenter = (trackBox.min.x + trackBox.max.x) * 0.5;
+    const closedRect = {
+      minX: xCenter - 0.06,
+      maxX: xCenter + 0.06,
+      minZ: trackBox.min.z,
+      maxZ: trackBox.max.z,
+    };
+    const openRect = {
+      minX: xCenter - 0.06,
+      maxX: xCenter + 0.06,
+      minZ: box1.min.z,
+      maxZ: box1.max.z,
+    };
+
+    // Start closed
+    panel2.forEach((m, i) => {
+      m.position.z = origZ[i] + closedOffset;
+    });
+
+    const door = {
+      id: prefix,
+      type: 'sliding_z',
+      label: CONFIG.doorLabels[prefix] || defaultLabel,
+      meshes: [...panel1, ...panel2],
+      slidingPanel: panel2,
+      origZ,
+      closedOffset,
+      openOffset,
+      progress: 0,
+      targetProgress: 0,
+      isOpen: false,
+      closedRect,
+      openRect,
+    };
+
+    this._registerDoor(door);
+  }
+
   _registerDoor(door) {
     this.doors.push(door);
     for (const mesh of door.meshes) {
@@ -321,6 +397,8 @@ export class DoorManager {
         if (door.progress < 0.55) {
           rects.push(door.closedRect);
         }
+      } else if (door.type === 'sliding_z') {
+        rects.push(door.progress < 0.55 ? door.closedRect : door.openRect);
       } else {
         // 3-panel balcony sliding door: blocks full span until >55% open, then only blocks stacked left panel
         rects.push(door.progress < 0.55 ? door.closedRect : door.openRect);
@@ -351,6 +429,18 @@ export class DoorManager {
           const off = THREE.MathUtils.lerp(door.closedOffset, door.openOffset, door.progress);
           door.meshes.forEach((m, i) => {
             m.position.x = door.origX[i] + off;
+          });
+        }
+      } else if (door.type === 'sliding_z') {
+        const diff = door.targetProgress - door.progress;
+        if (Math.abs(diff) > 0.0005) {
+          door.progress += diff * alpha;
+          if (Math.abs(door.targetProgress - door.progress) < 0.001) {
+            door.progress = door.targetProgress;
+          }
+          const off = THREE.MathUtils.lerp(door.closedOffset, door.openOffset, door.progress);
+          door.slidingPanel.forEach((m, i) => {
+            m.position.z = door.origZ[i] + off;
           });
         }
       } else {

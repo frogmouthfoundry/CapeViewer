@@ -398,11 +398,56 @@ def build_clean_kitchen_faucet():
     export_glb([obj], "kitchen_faucet.glb")
 
 
+def optimize_kitchen_faucet_2():
+    """
+    Optimize _refs/3Dmodels/kitchen-sink-2.glb:
+      - Decimate 49,648 -> ~5,000 tris with smooth shading
+      - Compress all embedded 2048x2048 textures to 1024x1024
+      - Rotate +90 deg Z so main spout (-Y natively) points +X (East into ks basin)
+      - Scale uniformly to 0.46m tall, base bottom at z=0, centered at x=0, y=0
+    """
+    print("Optimizing kitchen-sink-2.glb...")
+    clear_scene()
+    bpy.ops.import_scene.gltf(filepath=os.path.join(RAW_DIR, "kitchen-sink-2.glb"))
+    obj = join_and_decimate("KitchenFaucet_Mesh", target_tris=5000, smooth=True)
+    compress_all_images("kfaucet2")
+
+    # Rotate +90 deg around Z so native -Y spout maps to +X (East into sink basin)
+    obj.rotation_mode = "XYZ"
+    obj.rotation_euler = (0.0, 0.0, math.pi * 0.5)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+    mins, maxs = get_world_bounds([obj])
+    size = maxs - mins
+    s = 0.46 / size.z
+    obj.scale = (s, s, s)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+    # Align mounting base (vertices near z < 0.04) horizontally to x=0, y=0, and bottom to z=0
+    mins, maxs = get_world_bounds([obj])
+    base_verts = [v.co for v in obj.data.vertices if v.co.z < mins.z + 0.03]
+    if base_verts:
+        bx = 0.5 * (min(v.x for v in base_verts) + max(v.x for v in base_verts))
+        by = 0.5 * (min(v.y for v in base_verts) + max(v.y for v in base_verts))
+    else:
+        bx, by = 0.5 * (mins.x + maxs.x), 0.5 * (mins.y + maxs.y)
+    obj.location = (-bx, -by, -mins.z)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+    mins, maxs = get_world_bounds([obj])
+    print(f"  KitchenFaucet2 final bounds: min={tuple(round(v,3) for v in mins)} max={tuple(round(v,3) for v in maxs)}")
+    export_glb([obj], "kitchen_faucet.glb")
+
+
 def main():
+    import sys
+    if "--only-ks2" in sys.argv:
+        optimize_kitchen_faucet_2()
+        return
     optimize_bathroom_sink()
     optimize_toilet()
     optimize_ceiling_lamp()
-    build_clean_kitchen_faucet()
+    optimize_kitchen_faucet_2()
     print("All 4 models optimized into:", OUT_DIR)
 
 

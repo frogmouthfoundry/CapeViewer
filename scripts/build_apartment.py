@@ -60,7 +60,7 @@ KB_INSET = 0.15        # Entrance/dining side inset
 KB_BORDER = 0.04       # Counter border / waterfall thickness
 KS_W = 0.53            # Sink width (along Y)
 KS_D = 0.40            # Sink depth (along X)
-KS_H = 0.22            # Sink basin depth (into KB)
+KS_H = 0.25            # Sink basin depth (25 cm into KB)
 CB_D = 0.29            # Floor-to-ceiling entrance cabinet depth
 TRIM_2 = 0.07          # Kitchen opposite section wood trim width (extending inward)
 STOVE_W = 1.15         # Stove width along Y
@@ -284,11 +284,16 @@ def build_materials():
     make_textured_material("Mat_BathroomCounter", "bathroom_counter.jpg", roughness=0.22, specular=0.55, coat=0.15)
     make_textured_material("Mat_BW_Ledge", "bedroom_ledge_bw.jpg", roughness=0.32, specular=0.48)
     make_textured_material("Mat_Wavy", "wavy.jpg", roughness=0.45, specular=0.42, bump_strength=0.12)
+    make_textured_material("Mat_ApplianceStd", "appliance_front.jpg", roughness=0.28, metallic=0.45, specular=0.55)
+    make_textured_material("Mat_ApplianceTall", "appliance_front_tall.jpg", roughness=0.28, metallic=0.45, specular=0.55)
+    make_textured_material("Mat_WashingMachineFront", "washing_machine_front.jpg", roughness=0.22, metallic=0.25, specular=0.55)
 
     make_solid_material("Mat_Ceiling", color=(0.94, 0.94, 0.93, 1.0), roughness=0.88)
     make_solid_material("Mat_ExteriorShell", color=(0.76, 0.77, 0.78, 1.0), roughness=0.75)
     make_solid_material("Mat_CabinetWhite", color=(0.91, 0.90, 0.88, 1.0), roughness=0.36)
     make_solid_material("Mat_MetalDark", color=(0.13, 0.13, 0.14, 1.0), roughness=0.32, metallic=0.86)
+    make_solid_material("Mat_FridgeMetal", color=(0.14, 0.145, 0.158, 1.0), roughness=0.26, metallic=0.88)
+    make_solid_material("Mat_WasherBody", color=(0.12, 0.125, 0.138, 1.0), roughness=0.35, metallic=0.35)
     make_solid_material("Mat_MetalBrushed", color=(0.72, 0.71, 0.68, 1.0), roughness=0.24, metallic=0.94)
     make_solid_material("Mat_Cooktop", color=(0.04, 0.04, 0.05, 1.0), roughness=0.08, metallic=0.15)
     make_solid_material("Mat_Mirror", color=(0.93, 0.95, 0.96, 1.0), roughness=0.03, metallic=0.98)
@@ -306,6 +311,14 @@ def build_materials():
         roughness=0.38,
         alpha=0.70,
         transmission=0.52,
+        ior=1.50,
+    )
+    make_solid_material(
+        "Mat_SmokedGlass",
+        color=(0.04, 0.045, 0.055, 1.0),
+        roughness=0.06,
+        alpha=0.74,
+        transmission=0.35,
         ior=1.50,
     )
     make_solid_material("Mat_Soil", color=(0.18, 0.14, 0.11, 1.0), roughness=0.95)
@@ -393,6 +406,59 @@ def create_box(
     if pivot is not None and set_location:
         obj.location = pivot
     obj.data.materials.append(MATERIALS[mat_name])
+    link_obj(obj, col_name)
+    return obj
+
+
+def create_appliance_box(
+    name: str,
+    x0: float,
+    x1: float,
+    y0: float,
+    y1: float,
+    z0: float,
+    z1: float,
+    front_face: str,
+    front_mat_name: str,
+    body_mat_name: str,
+    col_name: str,
+):
+    """
+    Create a box with a dedicated [0..1]x[0..1] upright, non-mirrored UV-mapped
+    front face (`front_face`: '-x' facing West, or '+x' facing East) and clean body material on other sides.
+    """
+    mesh = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    cx, cy, cz = (x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5
+    sx, sy, sz = (x1 - x0), (y1 - y0), (z1 - z0)
+    bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation((cx, cy, cz)) @ Matrix.Diagonal((sx, sy, sz, 1.0)))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+
+    uv_layer = bm.loops.layers.uv.verify()
+    for face in bm.faces:
+        n = face.normal
+        is_front = (front_face == "-x" and n.x < -0.5) or (front_face == "+x" and n.x > 0.5)
+        face.material_index = 1 if is_front else 0
+        for loop in face.loops:
+            co = loop.vert.co
+            if is_front:
+                v = (co.z - z0) / max(z1 - z0, 1e-6)
+                if front_face == "-x":
+                    # Looking East (+X) at the -X face: Left = +Y, Right = -Y
+                    u = (y1 - co.y) / max(y1 - y0, 1e-6)
+                else:
+                    # Looking West (-X) at the +X face: Left = -Y, Right = +Y
+                    u = (co.y - y0) / max(y1 - y0, 1e-6)
+                loop[uv_layer].uv = (u, v)
+            else:
+                loop[uv_layer].uv = (0.0, 0.0)
+
+    bm.to_mesh(mesh)
+    bm.free()
+
+    obj = bpy.data.objects.new(name, mesh)
+    obj.data.materials.append(MATERIALS[body_mat_name])
+    obj.data.materials.append(MATERIALS[front_mat_name])
     link_obj(obj, col_name)
     return obj
 
@@ -503,8 +569,8 @@ def build_floors():
     create_box("Floor_Thresh_Study", 4.65, 5.55, Y_BED_N, Y_HALL_S, z_bot, 0.0, "Mat_WoodGrain1", col)
     create_box("Floor_Thresh_Bed2", 5.85, 6.75, Y_BED_N, Y_HALL_S, z_bot, 0.0, "Mat_WoodGrain1", col)
 
-    # ---- 3. WOOD GRAIN 2 FLOORS (Balcony, Planter, AC ledge) ----
-    create_box("Floor_Balcony", X0 - 0.08, X_LIV_E, Y_PLANTER_N, Y_BALC_N, z_bot, -0.015, "Mat_WoodGrain2", col, rotate_top_uv_90=True)
+    # ---- 3. WOOD GRAIN 2 FLOORS (Balcony flush across former planter zone, AC ledge) ----
+    create_box("Floor_Balcony", X0 - 0.08, X_LIV_E, Y0, Y_BALC_N, z_bot, -0.015, "Mat_WoodGrain2", col, rotate_top_uv_90=True)
     create_box("Floor_AC_Ledge", X_AC_W, X_EAST, Y_BATH_S, Y_BATH_N, z_bot, -0.02, "Mat_WoodGrain2", col)
 
     create_box("Slab_Under_BW_South", X_LIV_E, X_EAST, Y0, Y_BW_N, z_bot, -0.002, "Mat_ExteriorShell", col)
@@ -515,6 +581,8 @@ def build_walls():
     col = "02_Walls"
 
     # ---- EXTERIOR / PERIMETER WALLS ----
+    # Balcony West white wall extends South from Living down to where former Planter starts (Y_PLANTER_N = 0.55)
+    create_box("Wall_West_Balcony", X0 - EXT_T, X0, Y_PLANTER_N, Y_BALC_N, -0.015, CEIL_1, "Mat_Walls", col)
     create_box("Wall_West_Living", X0 - EXT_T, X0, Y_BALC_N, Y_LIV_CEIL_N, 0.0, CEIL_2, "Mat_Walls", col)
     create_box("Wall_West_Dining", X0 - EXT_T, X0, Y_LIV_CEIL_N, Y_ENT_N + EXT_T, 0.0, CEIL_1, "Mat_Walls", col)
     create_box("Col_Entrance_West", X0, 0.85, Y_ENT_N, Y_ENT_N + 0.55, 0.0, CEIL_1, "Mat_Walls", col)
@@ -1109,23 +1177,59 @@ def build_kitchen():
     create_box("CB_Cabinet_Body", X0 + EPS, X0 + CB_D, cb_y0, cb_y1, 0.08, CEIL_1 - EPS, "Mat_CabinetWhite", col)
 
     # ---- 2. KITCHEN COUNTER (KB): 245w x 80d x 90h (15 inset with kitchen_counter texture, 4 border) ----
+    # Center of East (kitchen aisle) side has a recessed bay for the 60w x 81h Toshiba washing machine!
     kb_x0 = 2.25
     kb_x1 = kb_x0 + KB_DEPTH  # 3.05
     kb_y0 = Y_LIV_CEIL_N      # 4.65
     kb_y1 = kb_y0 + KB_LEN    # 7.10
     b = KB_BORDER             # 0.04m
 
-    # Inside the 15cm inset uses the SAME texture as rest of kitchen counter!
-    create_box("KB_Cabinet_Base", kb_x0 + KB_INSET, kb_x1, kb_y0 + b, kb_y1 - b, EPS, KB_H - b, "Mat_KitchenCounter", col)
-    create_box("KB_Waterfall_South", kb_x0, kb_x1, kb_y0, kb_y0 + b, EPS, KB_H - b, "Mat_KitchenCounter", col)
-    create_box("KB_Waterfall_North", kb_x0, kb_x1, kb_y1 - b, kb_y1 - EPS, EPS, KB_H - b, "Mat_KitchenCounter", col)
-    create_box("KB_Inset_BottomBorder", kb_x0, kb_x0 + KB_INSET, kb_y0 + b, kb_y1 - b, EPS, b, "Mat_KitchenCounter", col)
+    # Washing machine centered along KB (y_mid = 5.875), 60cm wide -> 62cm bay (y = 5.565..6.185)
+    wm_yc = (kb_y0 + kb_y1) * 0.5   # 5.875
+    wm_bay_y0 = wm_yc - 0.31        # 5.565
+    wm_bay_y1 = wm_yc + 0.31        # 6.185
+    wm_back_x = kb_x0 + KB_INSET + 0.05  # 2.45 (5cm solid backing panel on West inset side!)
 
-    # Sink (ks): 53w x 40d x 22h sunk into KB near entrance/North end
+    # Sink (ks): 53w x 40d x 25h interior depth sunk cleanly into KB near entrance/North end
     ks_x0 = kb_x0 + KB_INSET + 0.14   # 2.54
     ks_x1 = ks_x0 + KS_D              # 2.94
     ks_y1 = kb_y1 - 0.16              # 6.94
     ks_y0 = ks_y1 - KS_W              # 6.41
+    st = 0.014
+    ks_inner_bot = KB_H - KS_H        # 0.65m -> exact 25cm interior depth below 0.90m counter top!
+    ks_outer_bot = ks_inner_bot - st  # 0.636m
+
+    # Keep `KB_Cabinet_Base` name on the continuous West inset backing panel so Three.js Dining/Kitchen split works!
+    create_box("KB_Cabinet_Base", kb_x0 + KB_INSET, wm_back_x, kb_y0 + b, kb_y1 - b, EPS, KB_H - b, "Mat_KitchenCounter", col)
+    # East (washer-side) base cabinet wings flanking the centered washing machine bay -> WHITE cabinet material!
+    create_box("KB_Cabinet_SouthWing", wm_back_x, kb_x1, kb_y0 + b, wm_bay_y0, EPS, KB_H - b, "Mat_CabinetWhite", col)
+    # North wing split cleanly around the 25cm deep recessed sink cavity so basin is 100% hollow!
+    create_box("KB_Cabinet_NorthWing_Low", wm_back_x, kb_x1, wm_bay_y1, kb_y1 - b, EPS, ks_outer_bot - EPS, "Mat_CabinetWhite", col)
+    create_box("KB_Cabinet_NorthWing_S", wm_back_x, kb_x1, wm_bay_y1, ks_y0 - EPS, ks_outer_bot, KB_H - b, "Mat_CabinetWhite", col)
+    create_box("KB_Cabinet_NorthWing_N", wm_back_x, kb_x1, ks_y1 + EPS, kb_y1 - b, ks_outer_bot, KB_H - b, "Mat_CabinetWhite", col)
+    create_box("KB_Cabinet_NorthWing_W", wm_back_x, ks_x0 - EPS, ks_y0 - EPS, ks_y1 + EPS, ks_outer_bot, KB_H - b, "Mat_CabinetWhite", col)
+    create_box("KB_Cabinet_NorthWing_E", ks_x1 + EPS, kb_x1, ks_y0 - EPS, ks_y1 + EPS, ks_outer_bot, KB_H - b, "Mat_CabinetWhite", col)
+
+    # Toshiba Washing Machine under KB (East side, centered):
+    # 60cm wide x 81cm tall (5cm clear margin below 86cm slab underside) x 57cm deep,
+    # front flush with East edge of KB with 2.5cm margin (x = 3.025 vs kb_x1 = 3.05)!
+    create_appliance_box(
+        "KB_WashingMachine",
+        wm_back_x + 0.005,
+        kb_x1 - 0.025,
+        wm_yc - 0.30,
+        wm_yc + 0.30,
+        EPS,
+        0.81,
+        front_face="+x",
+        front_mat_name="Mat_WashingMachineFront",
+        body_mat_name="Mat_WasherBody",
+        col_name=col,
+    )
+
+    create_box("KB_Waterfall_South", kb_x0, kb_x1, kb_y0, kb_y0 + b, EPS, KB_H - b, "Mat_KitchenCounter", col)
+    create_box("KB_Waterfall_North", kb_x0, kb_x1, kb_y1 - b, kb_y1 - EPS, EPS, KB_H - b, "Mat_KitchenCounter", col)
+    create_box("KB_Inset_BottomBorder", kb_x0, kb_x0 + KB_INSET, kb_y0 + b, kb_y1 - b, EPS, b, "Mat_KitchenCounter", col)
 
     zt0, zt1 = KB_H - b, KB_H
     create_box("KB_Top_SouthOfSink", kb_x0, kb_x1, kb_y0, ks_y0, zt0, zt1, "Mat_KitchenCounter", col)
@@ -1133,17 +1237,17 @@ def build_kitchen():
     create_box("KB_Top_WestOfSink", kb_x0, ks_x0, ks_y0, ks_y1, zt0, zt1, "Mat_KitchenCounter", col)
     create_box("KB_Top_EastOfSink", ks_x1, kb_x1, ks_y0, ks_y1, zt0, zt1, "Mat_KitchenCounter", col)
 
-    st = 0.015
-    zs0, zs1 = KB_H - KS_H, KB_H - 0.002
-    create_box("KS_Basin_Floor", ks_x0, ks_x1, ks_y0, ks_y1, zs0, zs0 + st, "Mat_MetalBrushed", col)
-    create_box("KS_Basin_West", ks_x0, ks_x0 + st, ks_y0, ks_y1, zs0 + st, zs1, "Mat_MetalBrushed", col)
-    create_box("KS_Basin_East", ks_x1 - st, ks_x1, ks_y0, ks_y1, zs0 + st, zs1, "Mat_MetalBrushed", col)
-    create_box("KS_Basin_South", ks_x0 + st, ks_x1 - st, ks_y0, ks_y0 + st, zs0 + st, zs1, "Mat_MetalBrushed", col)
-    create_box("KS_Basin_North", ks_x0 + st, ks_x1 - st, ks_y1 - st, ks_y1, zs0 + st, zs1, "Mat_MetalBrushed", col)
-    create_box("KS_Rim_W", ks_x0 - 0.012, ks_x0 + 0.005, ks_y0 - 0.012, ks_y1 + 0.012, KB_H + EPS, KB_H + 0.006, "Mat_MetalBrushed", col)
-    create_box("KS_Rim_E", ks_x1 - 0.005, ks_x1 + 0.012, ks_y0 - 0.012, ks_y1 + 0.012, KB_H + EPS, KB_H + 0.006, "Mat_MetalBrushed", col)
-    create_box("KS_Rim_S", ks_x0 + 0.005, ks_x1 - 0.005, ks_y0 - 0.012, ks_y0 + 0.005, KB_H + EPS, KB_H + 0.006, "Mat_MetalBrushed", col)
-    create_box("KS_Rim_N", ks_x0 + 0.005, ks_x1 - 0.005, ks_y1 - 0.005, ks_y1 + 0.012, KB_H + EPS, KB_H + 0.006, "Mat_MetalBrushed", col)
+    # Recessed brushed-metallic Sink Basin (ks): exact 25cm interior depth (z = 0.65..0.90) on sides & bottom!
+    create_box("KS_Basin_Floor", ks_x0, ks_x1, ks_y0, ks_y1, ks_outer_bot, ks_inner_bot, "Mat_MetalBrushed", col)
+    create_box("KS_Basin_West", ks_x0, ks_x0 + st, ks_y0, ks_y1, ks_inner_bot, KB_H, "Mat_MetalBrushed", col)
+    create_box("KS_Basin_East", ks_x1 - st, ks_x1, ks_y0, ks_y1, ks_inner_bot, KB_H, "Mat_MetalBrushed", col)
+    create_box("KS_Basin_South", ks_x0 + st, ks_x1 - st, ks_y0, ks_y0 + st, ks_inner_bot, KB_H, "Mat_MetalBrushed", col)
+    create_box("KS_Basin_North", ks_x0 + st, ks_x1 - st, ks_y1 - st, ks_y1, ks_inner_bot, KB_H, "Mat_MetalBrushed", col)
+    create_cylinder("KS_Drain", (ks_x0 + ks_x1) * 0.5, (ks_y0 + ks_y1) * 0.5, ks_inner_bot, ks_inner_bot + 0.003, 0.038, "Mat_MetalDark", col)
+    create_box("KS_Rim_W", ks_x0 - 0.012, ks_x0 + st, ks_y0 - 0.012, ks_y1 + 0.012, KB_H + EPS, KB_H + 0.006, "Mat_MetalBrushed", col)
+    create_box("KS_Rim_E", ks_x1 - st, ks_x1 + 0.012, ks_y0 - 0.012, ks_y1 + 0.012, KB_H + EPS, KB_H + 0.006, "Mat_MetalBrushed", col)
+    create_box("KS_Rim_S", ks_x0 + st, ks_x1 - st, ks_y0 - 0.012, ks_y0 + st, KB_H + EPS, KB_H + 0.006, "Mat_MetalBrushed", col)
+    create_box("KS_Rim_N", ks_x0 + st, ks_x1 - st, ks_y1 - st, ks_y1 + 0.012, KB_H + EPS, KB_H + 0.006, "Mat_MetalBrushed", col)
 
     # ---- 3. OPPOSITE KITCHEN WALL (SWAPPED: Stove on LEFT/North entrance side, Enclave on RIGHT/South Bath 2 side!) ----
     opp_d = 0.62
@@ -1170,10 +1274,126 @@ def build_kitchen():
     div_t = 0.04
     create_box("Kitchen_Enclave_Divider", opp_x0, opp_x1, st_y0 - div_t, st_y0, EPS, CEIL_1 - t2 - EPS, "Mat_WoodTrim", col)
 
-    # Tall open Enclave (fridge/pantry alcove) on the RIGHT when viewing East = South / Bath 2 side!
+    # Tall Enclave on the RIGHT when viewing East = South / Bath 2 side (y = 4.72..5.99, width = 1.27m):
+    #   (a) Right (South, y = 4.74..5.37): 2-door dark gunmetal Refrigerator (63w x 178h)
+    #   (b) Left of Refrigerator (North, y = 5.39..5.99): White cabinet column with 3 stacked Gaggenau appliances
+    #       (bottom 60cm taller oven + middle 45cm + top 45cm = top aligned flush at 178cm with fridge!)
     enc_y0 = opp_y0 + t2            # 4.72
     enc_y1 = st_y0 - div_t          # 5.99
-    create_box("Kitchen_Enclave_TopCab", opp_x0 + 0.02, opp_x1, enc_y0, enc_y1, 2.05, CEIL_1 - t2 - EPS, "Mat_CabinetWhite", col)
+    fridge_top = 1.78
+
+    # Upper white cabinet above fridge & stacked appliances (5cm vent gap -> starts at z = 1.83)
+    create_box("Kitchen_Enclave_TopCab", opp_x0 + 0.02, opp_x1, enc_y0, enc_y1, fridge_top + 0.05, CEIL_1 - t2 - EPS, "Mat_CabinetWhite", col)
+
+    # (a) Refrigerator on the RIGHT (South side of enclave: y = 4.74..5.37)
+    fr_y0, fr_y1 = enc_y0 + 0.02, enc_y0 + 0.65   # 4.74..5.37 (63 cm wide)
+    create_box("Kitchen_Fridge_FeetL", opp_x0 + 0.08, opp_x1 - 0.06, fr_y0 + 0.03, fr_y0 + 0.08, EPS, 0.03, "Mat_MetalDark", col)
+    create_box("Kitchen_Fridge_FeetR", opp_x0 + 0.08, opp_x1 - 0.06, fr_y1 - 0.08, fr_y1 - 0.03, EPS, 0.03, "Mat_MetalDark", col)
+    create_box("Kitchen_Fridge_Body", opp_x0 + 0.035, opp_x1 - 0.02, fr_y0, fr_y1, 0.03, fridge_top, "Mat_FridgeMetal", col)
+    # Two-door Sharp Plasmacluster front: upper freezer door + lower fridge door with crisp 1.4cm shadow gap
+    create_box("Kitchen_Fridge_DoorLower", opp_x0 + 0.004, opp_x0 + 0.033, fr_y0 + 0.002, fr_y1 - 0.002, 0.04, 1.225, "Mat_FridgeMetal", col)
+    create_box("Kitchen_Fridge_DoorUpper", opp_x0 + 0.004, opp_x0 + 0.033, fr_y0 + 0.002, fr_y1 - 0.002, 1.240, fridge_top - 0.002, "Mat_FridgeMetal", col)
+    # Recessed brushed-steel vertical side handle trims along left (+Y) edge of doors (matching refridgerator.jpeg)
+    create_box("Kitchen_Fridge_HandleLower", opp_x0 - 0.002, opp_x0 + 0.006, fr_y1 - 0.024, fr_y1 - 0.006, 0.72, 1.205, "Mat_MetalBrushed", col)
+    create_box("Kitchen_Fridge_HandleUpper", opp_x0 - 0.002, opp_x0 + 0.006, fr_y1 - 0.024, fr_y1 - 0.006, 1.26, 1.66, "Mat_MetalBrushed", col)
+    # Small metallic Plasmacluster emblem in upper-right corner (South-top of upper door)
+    create_box("Kitchen_Fridge_Emblem", opp_x0 + 0.001, opp_x0 + 0.004, fr_y0 + 0.035, fr_y0 + 0.062, 1.70, 1.735, "Mat_MetalBrushed", col)
+
+    # (b) White cabinet tower + 3 stacked Gaggenau appliances to the LEFT of fridge (y = 5.39..5.99, 60cm wide)
+    ap_y0, ap_y1 = fr_y1 + 0.02, enc_y1   # 5.39..5.99 (60 cm wide)
+    side_t = 0.018
+    # White cabinet plinth base (z = 0..0.24) + side stiles + slim shelves between the 3 stacked appliances
+    create_box("Kitchen_AppCab_Plinth", opp_x0 + 0.015, opp_x1, ap_y0, ap_y1, EPS, 0.24, "Mat_CabinetWhite", col)
+    create_box("Kitchen_AppCab_SideS", opp_x0 + 0.015, opp_x1, ap_y0, ap_y0 + side_t, 0.24, fridge_top, "Mat_CabinetWhite", col)
+    create_box("Kitchen_AppCab_SideN", opp_x0 + 0.015, opp_x1, ap_y1 - side_t, ap_y1, 0.24, fridge_top, "Mat_CabinetWhite", col)
+    create_box("Kitchen_AppCab_Shelf1", opp_x0 + 0.015, opp_x1, ap_y0 + side_t, ap_y1 - side_t, 0.84, 0.86, "Mat_CabinetWhite", col)
+    create_box("Kitchen_AppCab_Shelf2", opp_x0 + 0.015, opp_x1, ap_y0 + side_t, ap_y1 - side_t, 1.31, 1.33, "Mat_CabinetWhite", col)
+    # White filler panel between top of appliance column (1.78) and upper enclave cabinet (1.83)
+    create_box("Kitchen_AppCab_TopStrip", opp_x0 + 0.015, opp_x1, ap_y0, ap_y1, fridge_top, fridge_top + 0.05 - EPS, "Mat_CabinetWhite", col)
+
+    # Appliance 1 (Bottom - taller 60cm Gaggenau oven with matching bezel margins & logo scale!)
+    create_appliance_box(
+        "Kitchen_Appliance_1_BottomTall",
+        opp_x0 + 0.002, opp_x1 - 0.02,
+        ap_y0 + side_t + EPS, ap_y1 - side_t - EPS,
+        0.24 + EPS, 0.84 - EPS,
+        front_face="-x",
+        front_mat_name="Mat_ApplianceTall",
+        body_mat_name="Mat_MetalDark",
+        col_name=col,
+    )
+    # Appliance 2 (Middle - 45cm Gaggenau)
+    create_appliance_box(
+        "Kitchen_Appliance_2_Mid",
+        opp_x0 + 0.002, opp_x1 - 0.02,
+        ap_y0 + side_t + EPS, ap_y1 - side_t - EPS,
+        0.86 + EPS, 1.31 - EPS,
+        front_face="-x",
+        front_mat_name="Mat_ApplianceStd",
+        body_mat_name="Mat_MetalDark",
+        col_name=col,
+    )
+    # Appliance 3 (Top - 45cm Gaggenau, top = 1.78m flush with refrigerator top!)
+    create_appliance_box(
+        "Kitchen_Appliance_3_Top",
+        opp_x0 + 0.002, opp_x1 - 0.02,
+        ap_y0 + side_t + EPS, ap_y1 - side_t - EPS,
+        1.33 + EPS, fridge_top - EPS,
+        front_face="-x",
+        front_mat_name="Mat_ApplianceStd",
+        body_mat_name="Mat_MetalDark",
+        col_name=col,
+    )
+
+
+def build_bathroom_vanity(prefix, x0, x1, y0, y1, front_side, col):
+    """
+    Build a floating bathroom vanity (30cm bottom gap -> 70cm total top height):
+      - 4cm thick black/gold marble countertop (z = 0.66..0.70m)
+      - Below that (z = 0.30..0.66m): dark woodtrim carcass + 3 even-width dark woodtrim cabinet doors
+        with crisp 5mm shadow reveal seams.
+    `front_side`: '-x' (Bath 2 facing West) or '+x' (Master Bath facing East).
+    """
+    slab_t = 0.04
+    z_bot = BATH_GAP                    # 0.30m
+    z_slab_bot = BATH_COUNTER_TOP - slab_t  # 0.66m
+    z_top = BATH_COUNTER_TOP            # 0.70m
+
+    # 1. 4 cm marble countertop slab
+    create_box(f"{prefix}_CounterTop", x0, x1, y0, y1, z_slab_bot, z_top, "Mat_BathroomCounter", col)
+
+    # 2. Recessed dark woodtrim cabinet carcass + 3 even-width cabinet door fronts
+    door_t = 0.018
+    overhang = 0.012
+    gap = 0.005
+    if front_side == "-x":
+        fx0, fx1 = x0 + overhang, x0 + overhang + door_t
+        cx0, cx1 = fx1 + EPS, x1
+    else:
+        fx0, fx1 = x1 - overhang - door_t, x1 - overhang
+        cx0, cx1 = x0, fx0 - EPS
+
+    # Carcass box behind doors (slightly inset 2mm at top/sides so door reveals read cleanly)
+    create_box(f"{prefix}_Cabinet_Carcass", cx0, cx1, y0 + 0.004, y1 - 0.004, z_bot, z_slab_bot - EPS, "Mat_WoodTrim", col)
+
+    # 3 even-width dark woodtrim cabinet door panels along Y
+    n_cabs = 3
+    total_w = (y1 - y0) - gap * (n_cabs - 1)
+    cab_w = total_w / n_cabs
+    for i in range(n_cabs):
+        dy0 = y0 + i * (cab_w + gap)
+        dy1 = dy0 + cab_w
+        create_box(
+            f"{prefix}_CabinetDoor_{i+1}",
+            fx0,
+            fx1,
+            dy0,
+            dy1,
+            z_bot + 0.002,
+            z_slab_bot - 0.006,  # 6mm top finger-pull shadow reveal under the 4cm marble top
+            "Mat_WoodTrim",
+            col,
+        )
 
 
 def build_bathrooms():
@@ -1184,14 +1404,13 @@ def build_bathrooms():
     b2_lx1 = X_B2_E - 0.010
     b2_ly0 = Y_BATH_S + 0.08
     b2_ly1 = Y_BATH_N - 0.10
-    create_box("Bath2_FloatingCounter", b2_lx0, b2_lx1, b2_ly0, b2_ly1, BATH_GAP, BATH_COUNTER_TOP, "Mat_BathroomCounter", col)
+    build_bathroom_vanity("Bath2", b2_lx0, b2_lx1, b2_ly0, b2_ly1, front_side="-x", col=col)
 
     m_z0, m_z1 = 1.12, 2.32
     create_box("Bath2_MirrorCabinet_Box", b2_lx1 - MIRROR_D, b2_lx1, b2_ly0 + 0.04, b2_ly1 - 0.04, m_z0, m_z1, "Mat_WoodTrim", col)
     create_box("Bath2_Mirror_Glass", b2_lx1 - MIRROR_D - 0.008, b2_lx1 - MIRROR_D - EPS, b2_ly0 + 0.05, b2_ly1 - 0.05, m_z0 + 0.01, m_z1 - 0.01, "Mat_Mirror", col)
 
-    # Bath 2 shower pre-shower ledge inside shower zone (against North wall, West of x=5.63)
-    create_box("Bath2_BeforeShower_Ledge", X_B2_W + 0.010, 5.62, Y_BATH_N - BATH2_BF_SHOWER_D, Y_BATH_N - 0.010, 0.0, 1.05, "Mat_Marble", col)
+    # Bath 2 low 4cm marble shower floor curb directly under the frosted glass shower wall (marble block removed!)
     create_box("Bath2_Shower_Curb", 5.62, 5.68, Y_BATH_S + 0.01, Y_BATH_N - 0.01, -0.007, 0.04, "Mat_Marble", col)
 
     # ---- BATHROOM 1 (MASTER BATH) ----
@@ -1199,7 +1418,7 @@ def build_bathrooms():
     b1_lx1 = X_MBATH_W + BATH1_LEDGE_D
     b1_ly0 = Y_BATH_S + 0.08
     b1_ly1 = Y_BATH_N - 0.10
-    create_box("MasterBath_FloatingCounter", b1_lx0, b1_lx1, b1_ly0, b1_ly1, BATH_GAP, BATH_COUNTER_TOP, "Mat_BathroomCounter", col)
+    build_bathroom_vanity("MasterBath", b1_lx0, b1_lx1, b1_ly0, b1_ly1, front_side="+x", col=col)
 
     create_box("MasterBath_MirrorCabinet_Box", b1_lx0, b1_lx0 + MIRROR_D, b1_ly0 + 0.04, b1_ly1 - 0.04, m_z0, m_z1, "Mat_WoodTrim", col)
     create_box("MasterBath_Mirror_Glass", b1_lx0 + MIRROR_D + EPS, b1_lx0 + MIRROR_D + 0.008, b1_ly0 + 0.05, b1_ly1 - 0.05, m_z0 + 0.01, m_z1 - 0.01, "Mat_Mirror", col)
@@ -1254,21 +1473,51 @@ def build_bedroom2_loft():
     create_box("Loft_Handrail_West", loft_x0 - 0.008, loft_x0 + 0.023, loft_y0 + 0.05, stair_y0, loft_top + bal_h + EPS, loft_top + bal_h + 0.025, "Mat_MetalBrushed", col)
     create_box("Loft_Handrail_StairEdge", loft_x0 + 0.023, stair_end_x, stair_y0 - 0.025, stair_y0 + 0.008, loft_top + bal_h + EPS, loft_top + bal_h + 0.025, "Mat_MetalBrushed", col)
 
+    # ---- UNDER-LOFT BLACK-TINTED GLASS SLIDING CLOSET DOORS (North-South at x = stair_end_x = 7.90) ----
+    # Encloses East bay (x = 7.90..8.95) from South BW ledge (y = 0.60) to stair edge (y = 2.65), z = 0..1.95m
+    cl_x = stair_end_x              # 7.90 (aligned with where top of stairs meets loft!)
+    cl_y0 = loft_y0                 # 0.601
+    cl_y1 = stair_y0 - EPS          # 2.648
+    cl_z0 = EPS
+    cl_z1 = LOFT_BOT - EPS          # 1.949
+    tr_d = 0.075                    # dual-channel sliding track depth
+    tr_h = 0.032
+
+    # Top & bottom matte-black dual-channel tracks + North/South side jambs
+    create_box("SlidingLoftCloset_Track_B", cl_x - tr_d * 0.5, cl_x + tr_d * 0.5, cl_y0, cl_y1, cl_z0, cl_z0 + tr_h, "Mat_MetalDark", col)
+    create_box("SlidingLoftCloset_Track_T", cl_x - tr_d * 0.5, cl_x + tr_d * 0.5, cl_y0, cl_y1, cl_z1 - tr_h, cl_z1, "Mat_MetalDark", col)
+    create_box("SlidingLoftCloset_Jamb_S", cl_x - tr_d * 0.5, cl_x + tr_d * 0.5, cl_y0, cl_y0 + 0.028, cl_z0 + tr_h, cl_z1 - tr_h, "Mat_MetalDark", col)
+    create_box("SlidingLoftCloset_Jamb_N", cl_x - tr_d * 0.5, cl_x + tr_d * 0.5, cl_y1 - 0.028, cl_y1, cl_z0 + tr_h, cl_z1 - tr_h, "Mat_MetalDark", col)
+
+    # Two overlapping dark-tinted smoked glass sliding panels (Panel 1 = South fixed/back, Panel 2 = North sliding/front)
+    inner_y0, inner_y1 = cl_y0 + 0.028, cl_y1 - 0.028
+    span_y = inner_y1 - inner_y0
+    panel_w = span_y * 0.5 + 0.03   # ~1.026m wide per panel with 6cm center overlap
+    pz0, pz1 = cl_z0 + tr_h + EPS, cl_z1 - tr_h - EPS
+    ft = 0.030                      # slim matte-black aluminum frame stile
+
+    def build_closet_panel(pname, px, py0, py1, handle_at_north):
+        create_box(f"{pname}_S", px - 0.012, px + 0.012, py0, py0 + ft, pz0, pz1, "Mat_MetalDark", col)
+        create_box(f"{pname}_N", px - 0.012, px + 0.012, py1 - ft, py1, pz0, pz1, "Mat_MetalDark", col)
+        create_box(f"{pname}_B", px - 0.012, px + 0.012, py0 + ft, py1 - ft, pz0, pz0 + ft, "Mat_MetalDark", col)
+        create_box(f"{pname}_T", px - 0.012, px + 0.012, py0 + ft, py1 - ft, pz1 - ft, pz1, "Mat_MetalDark", col)
+        create_box(f"{pname}_Glass", px - 0.005, px + 0.005, py0 + ft, py1 - ft, pz0 + ft, pz1 - ft, "Mat_SmokedGlass", col)
+        hy = (py1 - 0.06) if handle_at_north else (py0 + 0.06)
+        create_box(f"{pname}_Handle", px - 0.026, px + 0.014, hy - 0.010, hy + 0.010, 0.86, 1.16, "Mat_MetalDark", col)
+
+    # Panel 1 (South, back track)
+    build_closet_panel("SlidingLoftCloset_Panel1", cl_x + 0.016, inner_y0, inner_y0 + panel_w, handle_at_north=False)
+    # Panel 2 (North, front track — defaulted 18cm ajar South so sliding overlap is clearly visible in renders!)
+    p2_ajar = 0.18
+    build_closet_panel("SlidingLoftCloset_Panel2", cl_x - 0.016, inner_y1 - panel_w - p2_ajar, inner_y1 - p2_ajar, handle_at_north=True)
+
 
 def build_balcony_and_planter():
+    """Flush balcony woodgrain2 deck (no planter edges/curbs) + Railing RL (6cm x 170cm) resting directly on deck."""
     col = "09_Balcony"
     bx0 = X0 - 0.08
     bx1 = X_LIV_E
-
-    curb_h = 0.16
-    wall_p = 0.08
-    create_box("Planter_Bottom", bx0, bx1, Y0, Y_PLANTER_N, -SLAB_T, -0.04, "Mat_WoodGrain2", col, rotate_top_uv_90=True)
-    create_box("Planter_SoilBed", bx0 + wall_p, bx1 - wall_p, Y0 + wall_p, Y_PLANTER_N - wall_p, -0.04, 0.04, "Mat_Soil", col)
-    create_box("Planter_Curb_North", bx0, bx1, Y_PLANTER_N - wall_p, Y_PLANTER_N, -0.04, curb_h, "Mat_WoodGrain2", col, rotate_top_uv_90=True)
-    create_box("Planter_Curb_South", bx0, bx1, Y0, Y0 + wall_p, -0.04, curb_h, "Mat_WoodGrain2", col, rotate_top_uv_90=True)
-    create_box("Planter_Curb_West", bx0, bx0 + wall_p, Y0 + wall_p, Y_PLANTER_N - wall_p, -0.04, curb_h, "Mat_WoodGrain2", col)
-    create_box("Planter_Curb_East", bx1 - wall_p, bx1, Y0 + wall_p, Y_PLANTER_N - wall_p, -0.04, curb_h, "Mat_WoodGrain2", col)
-    create_box("Balcony_Curb_West", bx0, bx0 + wall_p, Y_PLANTER_N, Y_BALC_N - 0.06, -0.015, curb_h, "Mat_WoodGrain2", col)
+    deck_z = -0.015
 
     bar = RL_D
     z_glass_top = RL_H - 0.22
@@ -1301,8 +1550,9 @@ def build_balcony_and_planter():
             seg(f"Rail_Crown_{i}", g0, g1, z_top - 0.04, z_top, "Mat_MetalBrushed", thick=bar)
             seg(f"Glass_{i}", g0, g1, z_start + 0.04, z_glass_top - 0.04, "Mat_ClearGlass", thick=0.012)
 
-    build_railing_run("RL_South", "x", Y0 + 0.01, bx0, bx1, bays=3, z_start=curb_h, skip_first_post=False)
-    build_railing_run("RL_West", "y", bx0 + 0.01, Y0 + 0.01, Y_BALC_N - 0.06, bays=2, z_start=curb_h, skip_first_post=True)
+    build_railing_run("RL_South", "x", Y0 + 0.01, bx0, bx1, bays=3, z_start=deck_z, skip_first_post=False)
+    # West railing wraps ONLY the former planter corner (Y0..Y_PLANTER_N), meeting Wall_West_Balcony cleanly!
+    build_railing_run("RL_West", "y", bx0 + 0.01, Y0 + 0.01, Y_PLANTER_N, bays=1, z_start=deck_z, skip_first_post=True)
 
 
 # ==============================================================================
@@ -1469,11 +1719,14 @@ def build_lighting_and_cameras():
     add_camera("Cam_Bath2_Vanity", (5.80, 5.15, 1.42), (7.00, 5.75, 0.95), lens=17.0)
     add_camera("Cam_MasterBath_Interior", (9.55, 4.88, 1.45), (10.35, 5.90, 1.15), lens=17.0)
     add_camera("Cam_MasterBath_Vanity", (10.35, 5.10, 1.42), (8.95, 5.70, 0.95), lens=17.0)
+    add_camera("Cam_Kitchen_Appliances", (3.20, 4.35, 1.35), (4.20, 5.70, 1.05), lens=18.0)
+    add_camera("Cam_Kitchen_Washer", (3.85, 4.95, 1.05), (2.75, 6.05, 0.65), lens=18.0)
+    add_camera("Cam_Kitchen_Sink", (3.45, 6.15, 1.48), (2.72, 6.68, 0.78), lens=28.0)
     add_camera("Cam_Balcony", (3.25, 1.65, 1.50), (0.3, 0.4, 1.15), lens=20.0)
     bpy.context.scene.camera = cam_iso
 
 
-def render_previews(only_baths: bool = False):
+def render_previews(mode: str = "all"):
     os.makedirs(RENDER_DIR, exist_ok=True)
     scene = bpy.context.scene
     scene.render.resolution_x = 1280
@@ -1484,29 +1737,63 @@ def render_previews(only_baths: bool = False):
     ceil_col = get_collection("03_Ceilings")
 
     ceil_col.hide_render = True
-    top_cams = [("Cam_TopDown_Plan", "02_topdown_plan.jpg")] if only_baths else [
-        ("Cam_Cutaway_Iso", "01_cutaway_iso.jpg"),
-        ("Cam_TopDown_Plan", "02_topdown_plan.jpg"),
-    ]
+    if mode == "only_latest":
+        top_cams = [("Cam_TopDown_Plan", "02_topdown_plan.jpg")]
+    elif mode == "only_sink":
+        top_cams = []
+    elif mode == "only_kitchen_balcony":
+        top_cams = [("Cam_TopDown_Plan", "02_topdown_plan.jpg")]
+    elif mode == "only_baths":
+        top_cams = [("Cam_TopDown_Plan", "02_topdown_plan.jpg")]
+    else:
+        top_cams = [
+            ("Cam_Cutaway_Iso", "01_cutaway_iso.jpg"),
+            ("Cam_TopDown_Plan", "02_topdown_plan.jpg"),
+        ]
     for cname, fname in top_cams:
         scene.camera = bpy.data.objects[cname]
         scene.render.filepath = os.path.join(RENDER_DIR, fname)
         bpy.ops.render.render(write_still=True)
 
     ceil_col.hide_render = False
-    int_cams = [
-        ("Cam_Bath2_Interior", "07_bath2_interior.jpg"),
-        ("Cam_Bath2_Vanity", "09_bath2_vanity.jpg"),
-        ("Cam_MasterBath_Vanity", "10_masterbath_vanity.jpg"),
-    ] if only_baths else [
-        ("Cam_Living_Kitchen", "03_living_kitchen.jpg"),
-        ("Cam_Bed2_Loft", "04_bedroom2_loft.jpg"),
-        ("Cam_Master_Bath", "05_master_bath.jpg"),
-        ("Cam_Bath2_Interior", "07_bath2_interior.jpg"),
-        ("Cam_MasterBath_Interior", "08_masterbath_interior.jpg"),
-        ("Cam_Bath2_Vanity", "09_bath2_vanity.jpg"),
-        ("Cam_MasterBath_Vanity", "10_masterbath_vanity.jpg"),
-    ]
+    if mode == "only_latest":
+        int_cams = [
+            ("Cam_Bed2_Loft", "04_bedroom2_loft.jpg"),
+            ("Cam_Balcony", "06_balcony_railing.jpg"),
+            ("Cam_Bath2_Interior", "07_bath2_interior.jpg"),
+            ("Cam_Kitchen_Washer", "12_kitchen_washer_faucet.jpg"),
+        ]
+    elif mode == "only_sink":
+        int_cams = [
+            ("Cam_Kitchen_Sink", "13_kitchen_sink_closeup.jpg"),
+            ("Cam_Kitchen_Washer", "12_kitchen_washer_faucet.jpg"),
+        ]
+    elif mode == "only_kitchen_balcony":
+        int_cams = [
+            ("Cam_Living_Kitchen", "03_living_kitchen.jpg"),
+            ("Cam_Balcony", "06_balcony_railing.jpg"),
+            ("Cam_Kitchen_Appliances", "11_kitchen_appliances.jpg"),
+            ("Cam_Kitchen_Washer", "12_kitchen_washer_faucet.jpg"),
+        ]
+    elif mode == "only_baths":
+        int_cams = [
+            ("Cam_Bath2_Interior", "07_bath2_interior.jpg"),
+            ("Cam_Bath2_Vanity", "09_bath2_vanity.jpg"),
+            ("Cam_MasterBath_Vanity", "10_masterbath_vanity.jpg"),
+        ]
+    else:
+        int_cams = [
+            ("Cam_Living_Kitchen", "03_living_kitchen.jpg"),
+            ("Cam_Bed2_Loft", "04_bedroom2_loft.jpg"),
+            ("Cam_Master_Bath", "05_master_bath.jpg"),
+            ("Cam_Balcony", "06_balcony_railing.jpg"),
+            ("Cam_Bath2_Interior", "07_bath2_interior.jpg"),
+            ("Cam_MasterBath_Interior", "08_masterbath_interior.jpg"),
+            ("Cam_Bath2_Vanity", "09_bath2_vanity.jpg"),
+            ("Cam_MasterBath_Vanity", "10_masterbath_vanity.jpg"),
+            ("Cam_Kitchen_Appliances", "11_kitchen_appliances.jpg"),
+            ("Cam_Kitchen_Washer", "12_kitchen_washer_faucet.jpg"),
+        ]
     for cname, fname in int_cams:
         scene.camera = bpy.data.objects[cname]
         scene.render.filepath = os.path.join(RENDER_DIR, fname)
@@ -1555,7 +1842,16 @@ def export_validation():
 
 def main():
     skip_renders = "--skip-renders" in sys.argv
-    only_baths = "--only-baths" in sys.argv
+    if "--only-latest" in sys.argv:
+        mode = "only_latest"
+    elif "--only-sink" in sys.argv:
+        mode = "only_sink"
+    elif "--only-kb" in sys.argv:
+        mode = "only_kitchen_balcony"
+    elif "--only-baths" in sys.argv:
+        mode = "only_baths"
+    else:
+        mode = "all"
 
     reset_scene()
     build_materials()
@@ -1576,7 +1872,7 @@ def main():
     print(f"Saved Blender file: {OUT_BLEND}")
 
     if not skip_renders:
-        render_previews(only_baths=only_baths)
+        render_previews(mode=mode)
         print(f"Saved preview renders in: {RENDER_DIR}")
 
     export_validation()

@@ -48,6 +48,7 @@ export const CONFIG = {
     Door_Bath2: 'Bath 2 Door',
     Door_Bath2_Shower: 'Bath 2 Shower Glass Door',
     SlidingMasterBath: 'Master Bath Sliding Door',
+    SlidingLoftCloset: 'Loft Black Glass Closet Doors',
     SlidingDoor: 'Balcony Sliding Door',
   },
 

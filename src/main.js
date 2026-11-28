@@ -7,6 +7,7 @@ import { CollisionSystem } from './collision.js';
 import { FloorPlanManager } from './floorplan.js';
 import { WalkController } from './controls.js';
 import { GalleryCarousel } from './gallery.js';
+import { MirrorManager } from './mirrors.js';
 
 // ---------- DOM References ----------
 const viewport = document.getElementById('viewport');
@@ -107,25 +108,27 @@ for (const [lx, ly, lz, intensity, distance] of interiorLightPositions) {
 }
 
 // ---------- App State ----------
-let mode = 'lifesize'; // 'lifesize' | 'birdseye'
+let mode = 'birdseye'; // Start on Floor Plan mode ('birdseye' | 'lifesize')
 let doorManager = null;
 let collision = null;
 let floorPlan = null;
 let walkController = null;
 let galleryCarousel = null;
+let mirrorManager = null;
+let entranceBackdrop = null;
 let modelRoot = null;
 let skyboxTexture = null;
 
-// Subtle warm tan architectural gradient background for Floor Plan mode
+// Rich warm sandstone tan radial gradient background for Floor Plan mode
 function createFloorPlanTanTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
-  const grad = ctx.createRadialGradient(256, 220, 40, 256, 256, 380);
-  grad.addColorStop(0, '#eee5d8');
-  grad.addColorStop(0.6, '#e5d9c7');
-  grad.addColorStop(1, '#dbccb6');
+  const grad = ctx.createRadialGradient(256, 224, 32, 256, 256, 370);
+  grad.addColorStop(0, '#d9c3a3');
+  grad.addColorStop(0.55, '#c9ae89');
+  grad.addColorStop(1, '#b59770');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 512);
   const tex = new THREE.CanvasTexture(canvas);
@@ -133,6 +136,115 @@ function createFloorPlanTanTexture() {
   return tex;
 }
 const floorPlanBgTexture = createFloorPlanTanTexture();
+
+// Build a recessed dark-to-black gradient alcove behind Door_Entrance so opening
+// the main apartment door shows a sleek corridor shadow instead of the outdoor skybox.
+function createEntranceBackdrop(root) {
+  let trimL = null;
+  let trimR = null;
+  let trimT = null;
+  root.traverse((obj) => {
+    if (!obj.isMesh) return;
+    if (obj.name === 'Door_Entrance_Trim_L') trimL = obj;
+    else if (obj.name === 'Door_Entrance_Trim_R') trimR = obj;
+    else if (obj.name === 'Door_Entrance_Trim_T') trimT = obj;
+  });
+
+  if (!trimL || !trimR || !trimT) return null;
+
+  const box = new THREE.Box3()
+    .expandByObject(trimL)
+    .expandByObject(trimR)
+    .expandByObject(trimT);
+
+  const padX = 0.08;
+  const minX = box.min.x - padX;
+  const maxX = box.max.x + padX;
+  const width = maxX - minX;
+  const height = box.max.y + 0.08;
+  const depth = 1.25;
+  const frontZ = box.min.z + 0.01; // Outer face of North entrance wall
+  const cx = (minX + maxX) * 0.5;
+  const cy = height * 0.5;
+
+  // Back wall vertical/radial charcoal-to-black gradient
+  const backCanvas = document.createElement('canvas');
+  backCanvas.width = 256;
+  backCanvas.height = 512;
+  const bCtx = backCanvas.getContext('2d');
+  const bGrad = bCtx.createRadialGradient(128, 290, 20, 128, 256, 260);
+  bGrad.addColorStop(0, '#16181c');
+  bGrad.addColorStop(0.55, '#090a0c');
+  bGrad.addColorStop(1, '#020203');
+  bCtx.fillStyle = bGrad;
+  bCtx.fillRect(0, 0, 256, 512);
+  const backTex = new THREE.CanvasTexture(backCanvas);
+  backTex.colorSpace = THREE.SRGBColorSpace;
+
+  // Side/floor/ceiling depth gradient fading from muted corridor shadow to pure black
+  const sideCanvas = document.createElement('canvas');
+  sideCanvas.width = 256;
+  sideCanvas.height = 64;
+  const sCtx = sideCanvas.getContext('2d');
+  const sGrad = sCtx.createLinearGradient(0, 0, 256, 0);
+  sGrad.addColorStop(0, '#1c1f24');
+  sGrad.addColorStop(0.45, '#0b0c0f');
+  sGrad.addColorStop(1, '#020203');
+  sCtx.fillStyle = sGrad;
+  sCtx.fillRect(0, 0, 256, 64);
+  const sideTex = new THREE.CanvasTexture(sideCanvas);
+  sideTex.colorSpace = THREE.SRGBColorSpace;
+
+  const backMat = new THREE.MeshBasicMaterial({ map: backTex, side: THREE.FrontSide });
+  const sideMat = new THREE.MeshBasicMaterial({ map: sideTex, side: THREE.FrontSide });
+
+  const group = new THREE.Group();
+  group.name = 'Entrance_BlackBackdrop';
+
+  // Back panel (faces +Z into the apartment)
+  const backPlane = new THREE.Mesh(new THREE.PlaneGeometry(width, height), backMat);
+  backPlane.position.set(cx, cy, frontZ - depth);
+  group.add(backPlane);
+
+  // Left inner side wall (x = minX, faces +X; rotateY(+PI/2) puts u=0 at frontZ, u=1 at back)
+  const leftPlane = new THREE.Mesh(new THREE.PlaneGeometry(depth, height), sideMat);
+  leftPlane.rotation.y = Math.PI / 2;
+  leftPlane.position.set(minX, cy, frontZ - depth * 0.5);
+  leftPlane.material = sideMat.clone();
+  leftPlane.material.side = THREE.DoubleSide;
+  group.add(leftPlane);
+
+  // Right inner side wall (x = maxX, faces -X; flip U so u=0 is at frontZ, u=1 at back)
+  const rightPlane = new THREE.Mesh(new THREE.PlaneGeometry(depth, height), sideMat);
+  rightPlane.rotation.y = -Math.PI / 2;
+  rightPlane.position.set(maxX, cy, frontZ - depth * 0.5);
+  rightPlane.scale.x = -1;
+  rightPlane.material = sideMat.clone();
+  rightPlane.material.side = THREE.DoubleSide;
+  group.add(rightPlane);
+
+  // Floor plane (y = -0.01, faces +Y)
+  const floorPlane = new THREE.Mesh(new THREE.PlaneGeometry(depth, width), sideMat);
+  floorPlane.rotation.x = -Math.PI / 2;
+  floorPlane.rotation.z = -Math.PI / 2;
+  floorPlane.position.set(cx, -0.01, frontZ - depth * 0.5);
+  floorPlane.material = sideMat.clone();
+  floorPlane.material.side = THREE.DoubleSide;
+  group.add(floorPlane);
+
+  // Ceiling plane (y = height, faces -Y)
+  const ceilPlane = new THREE.Mesh(new THREE.PlaneGeometry(depth, width), sideMat);
+  ceilPlane.rotation.x = Math.PI / 2;
+  ceilPlane.rotation.z = Math.PI / 2;
+  ceilPlane.position.set(cx, height, frontZ - depth * 0.5);
+  ceilPlane.material = sideMat.clone();
+  ceilPlane.material.side = THREE.DoubleSide;
+  group.add(ceilPlane);
+
+  group.visible = false; // Shown only in Life-Size mode
+  scene.add(group);
+  return group;
+}
 
 // Smooth camera transition state
 let transition = null;
@@ -164,7 +276,9 @@ function loadSkybox() {
         tex.mapping = THREE.EquirectangularReflectionMapping;
         tex.colorSpace = THREE.SRGBColorSpace;
         skyboxTexture = tex;
-        scene.background = tex;
+        if (mode === 'lifesize') {
+          scene.background = tex;
+        }
         scene.backgroundRotation.y = CONFIG.skyboxRotationY;
 
         // Generate soft environment reflections from the coastal panorama
@@ -213,6 +327,10 @@ function loadApartment() {
               obj.material.transparent = true;
               obj.material.opacity = 0.72;
               obj.material.roughness = 0.38;
+            } else if (obj.material.name === 'Mat_SmokedGlass') {
+              obj.material.transparent = true;
+              obj.material.opacity = 0.74;
+              obj.material.roughness = 0.08;
             } else if (obj.material.name === 'Mat_Mirror') {
               obj.material.metalness = 0.92;
               obj.material.roughness = 0.06;
@@ -255,9 +373,9 @@ function startCameraTransition({
   };
 }
 
-function switchToBirdsEye(topDown = false) {
+function switchToBirdsEye(topDown = false, immediate = false) {
   if (!floorPlan || !walkController) return;
-  if (mode === 'lifesize') {
+  if (mode === 'lifesize' && !immediate) {
     lastWalkPose = {
       x: camera.position.x,
       z: camera.position.z,
@@ -271,9 +389,10 @@ function switchToBirdsEye(topDown = false) {
   doorManager.setHoveredDoor(null);
   hideTip();
 
-  // Cut away ceilings, ceiling lamps/wires, and bulkheads; apply subtle tan gradient backdrop
+  // Cut away ceilings, ceiling lamps/wires, and bulkheads; apply rich tan gradient backdrop
   floorPlan.setCeilingsVisible(false);
   floorPlan.setLabelsVisible(true);
+  if (entranceBackdrop) entranceBackdrop.visible = false;
   scene.background = floorPlanBgTexture;
 
   btnLifeSize.classList.remove('active');
@@ -289,6 +408,16 @@ function switchToBirdsEye(topDown = false) {
     '<strong>Double-click</strong> any floor spot to teleport &middot; Drag to orbit &middot; Scroll to zoom';
 
   const pose = floorPlan.getDefaultBirdsEyePose(topDown);
+  if (immediate) {
+    transition = null;
+    camera.position.copy(pose.position);
+    camera.lookAt(pose.target);
+    orbitControls.target.copy(pose.target);
+    orbitControls.update();
+    orbitControls.enabled = true;
+    return;
+  }
+
   const dummyCam = camera.clone();
   dummyCam.position.copy(pose.position);
   dummyCam.lookAt(pose.target);
@@ -313,6 +442,7 @@ function switchToLifeSize(targetX = null, targetZ = null, customYaw = null) {
   galleryCarousel?.close();
   floorPlan.setLabelsVisible(false);
   floorPlan.setCeilingsVisible(true);
+  if (entranceBackdrop) entranceBackdrop.visible = true;
   if (skyboxTexture) {
     scene.background = skyboxTexture;
   }
@@ -633,6 +763,7 @@ function animate() {
 
   doorManager?.update(dt);
   floorPlan?.update(camera, window.innerWidth, window.innerHeight, elapsed);
+  mirrorManager?.update(camera, transition ? 'transition' : mode);
   updateHoverFeedback(elapsed);
 
   renderer.render(scene, camera);
@@ -650,6 +781,8 @@ async function init() {
     floorPlan = new FloorPlanManager(scene, modelRoot, roomLabelsEl, (x, z) => {
       switchToLifeSize(x, z);
     });
+    mirrorManager = new MirrorManager(scene, modelRoot);
+    entranceBackdrop = createEntranceBackdrop(modelRoot);
 
     galleryCarousel = new GalleryCarousel({
       modalEl: galleryModal,
@@ -688,18 +821,9 @@ async function init() {
       },
     });
 
-    // Place user in Living Room looking out toward the Balcony & sea view
-    walkController.setPose(
-      CONFIG.initialPose.position.x,
-      CONFIG.initialPose.position.z,
-      CONFIG.initialPose.yaw,
-      CONFIG.initialPose.pitch
-    );
-    roomNameEl.textContent = collision.getRoomNameAt(
-      camera.position.x,
-      camera.position.z
-    );
+    // Start directly on angled 3D Bird's-Eye Floor Plan mode
     updateDoorsButtonLabel();
+    switchToBirdsEye(false, true);
 
     animate();
 
